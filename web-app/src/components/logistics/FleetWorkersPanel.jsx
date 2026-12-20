@@ -5,6 +5,7 @@ import { apiRequest } from '../../api/client.js';
 import LoadingButton from '../ui/LoadingButton.jsx';
 import PasswordField from '../ui/PasswordField.jsx';
 import { TableSkeleton } from '../ui/Skeleton.jsx';
+import AdminStatCard from '../admin/AdminStatCard.jsx';
 import {
   DRIVER_SHIFT_DAY,
   DRIVER_SHIFT_OPTIONS,
@@ -20,7 +21,7 @@ function resolveCoordinatorProjectId(user) {
 export default function FleetWorkersPanel({
   onCountsChange,
   onDriversChanged,
-  /** Logistics coordinator: driver accounts only (staff → Master Person). */
+  /** When true, form is driver-only (legacy; Movement Center uses full staff + driver panel). */
   driversOnly = false
 }) {
   const { user } = useSelector((state) => state.auth);
@@ -187,7 +188,7 @@ export default function FleetWorkersPanel({
   if (!projectId) {
     return (
       <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-4">
-        Your account is not linked to a project. Ask your master person or admin to assign a project.
+        Your account is not linked to a project. Ask your Country Director or admin to assign a project.
       </p>
     );
   }
@@ -197,186 +198,258 @@ export default function FleetWorkersPanel({
   const formDisabled = saving || refreshing;
 
   return (
-    <div className="space-y-4">
-      <div className="glass-panel rounded-2xl border border-slate-200 p-4">
-        <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-1">
-          <UserPlus className="w-4 h-4 text-brand-600" />
-          {driversOnly ? 'Register driver mobile account' : 'Create mobile app login'}
-        </h2>
-        <p className="text-xs text-slate-500 mb-3">
-          {driversOnly
-            ? `Drivers on project: ${counts.drivers}. Staff accounts are registered by your Master Person.`
-            : `Staff: ${counts.staff} · Drivers: ${counts.drivers} · Total: ${counts.total}`}
-          {refreshing && <span className="ml-2 text-brand-600">Updating list…</span>}
-        </p>
-        {!driversOnly && (
-          <div className="flex gap-2 mb-3">
+    <div className="space-y-6">
+      {!driversOnly && (
+        <div className="portal-stat-strip max-w-md">
+          <AdminStatCard icon={Users} label="Staff" value={counts.staff} tone="brand" />
+          <AdminStatCard icon={UserPlus} label="Drivers" value={counts.drivers} tone="emerald" />
+        </div>
+      )}
+
+      {!driversOnly && (
+        <div className="space-y-2">
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-600">Choose account type</p>
+          <div className="portal-mode-switch" role="tablist" aria-label="Staff or driver registration">
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === 'STAFF'}
               disabled={formDisabled}
               onClick={() => setMode('STAFF')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50 ${mode === 'STAFF' ? 'bg-brand-600 text-white' : 'bg-slate-100'}`}
+              className={`portal-mode-switch__btn ${mode === 'STAFF' ? 'portal-mode-switch__btn--staff-active' : ''}`}
             >
               Staff ({counts.staff})
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === 'DRIVER'}
               disabled={formDisabled}
               onClick={() => setMode('DRIVER')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50 ${mode === 'DRIVER' ? 'bg-emerald-600 text-white' : 'bg-slate-100'}`}
+              className={`portal-mode-switch__btn ${mode === 'DRIVER' ? 'portal-mode-switch__btn--driver-active' : ''}`}
             >
               Driver ({counts.drivers})
             </button>
           </div>
-        )}
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-          <input
-            required
-            disabled={formDisabled}
-            placeholder="Full name"
-            value={form.full_name}
-            onChange={(e) => setForm({ ...form, full_name: e.target.value })}
-            className="p-2.5 rounded-xl border disabled:bg-slate-50"
-          />
-          <input
-            required
-            disabled={formDisabled}
-            type="email"
-            placeholder="Email (login)"
-            value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })}
-            className="p-2.5 rounded-xl border disabled:bg-slate-50"
-          />
-          <PasswordField
-            required
-            disabled={formDisabled}
-            minLength={8}
-            placeholder="Password"
-            value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
-            inputClassName="p-2.5 rounded-xl border disabled:bg-slate-50"
-          />
-          <input
-            required
-            disabled={formDisabled}
-            placeholder="Phone (unique)"
-            value={form.phone_number}
-            onChange={(e) => setForm({ ...form, phone_number: e.target.value })}
-            className="p-2.5 rounded-xl border disabled:bg-slate-50"
-          />
-          <label className="text-xs font-semibold text-slate-600">
-            Profile photo (optional)
-            <input type="file" accept="image/*" disabled={formDisabled} onChange={handleAvatarFile} className="mt-1 block text-xs" />
-          </label>
-          {avatarPreview ? (
-            <img src={avatarPreview} alt="" className="w-12 h-12 rounded-full object-cover border border-slate-200" />
-          ) : null}
-          {mode === 'DRIVER' && (
-            <>
+        </div>
+      )}
+
+      <div>
+        <div className="portal-table-title">
+          <span className="flex items-center gap-2">
+            <UserPlus className="w-4 h-4 text-brand-600" />
+            {driversOnly ? 'Register driver' : 'New mobile login'}
+          </span>
+        </div>
+
+        <div className={`portal-surface-table p-4 md:p-5 ${refreshing ? 'opacity-90' : ''}`}>
+          <p className="text-xs text-slate-600 mb-4">
+            {driversOnly
+              ? 'Create a driver account for the mobile app. Phone must be unique.'
+              : 'Credentials are used on the TMLogistx mobile app. Phone numbers must be unique per person.'}
+            {refreshing && <span className="ml-2 font-semibold text-brand-700">Refreshing roster…</span>}
+          </p>
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Full name</label>
               <input
                 required
                 disabled={formDisabled}
-                placeholder="License number *"
-                value={form.license_number}
-                onChange={(e) => setForm({ ...form, license_number: e.target.value })}
-                className="p-2.5 rounded-xl border disabled:bg-slate-50"
+                placeholder="e.g. Sara Bekele"
+                value={form.full_name}
+                onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+                className="portal-field disabled:bg-slate-50 disabled:text-slate-500"
               />
-              <label className="block text-xs font-semibold text-slate-600">
-                Shift
-                <select
-                  disabled={formDisabled}
-                  value={form.shift_type}
-                  onChange={(e) => setForm({ ...form, shift_type: e.target.value })}
-                  className="mt-1 w-full p-2.5 rounded-xl border disabled:bg-slate-50"
-                >
-                  {DRIVER_SHIFT_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>{opt.label}</option>
-                  ))}
-                </select>
-              </label>
-            </>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Email (login)</label>
+              <input
+                required
+                disabled={formDisabled}
+                type="email"
+                placeholder="name@company.com"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                className="portal-field disabled:bg-slate-50 disabled:text-slate-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+              <PasswordField
+                required
+                disabled={formDisabled}
+                minLength={8}
+                placeholder="Minimum 8 characters"
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                inputClassName="portal-field disabled:bg-slate-50 disabled:text-slate-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Phone (unique)</label>
+              <input
+                required
+                disabled={formDisabled}
+                placeholder="+251 9XX XXX XXX"
+                value={form.phone_number}
+                onChange={(e) => setForm({ ...form, phone_number: e.target.value })}
+                className="portal-field disabled:bg-slate-50 disabled:text-slate-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Profile photo (optional)</label>
+              <input
+                type="file"
+                accept="image/*"
+                disabled={formDisabled}
+                onChange={handleAvatarFile}
+                className="portal-field py-2 file:mr-3 file:py-1 file:px-2 file:rounded-lg file:border-0 file:bg-slate-100 file:text-slate-800 file:text-xs file:font-semibold"
+              />
+            </div>
+            {avatarPreview ? (
+              <div className="flex items-end">
+                <img
+                  src={avatarPreview}
+                  alt="Preview"
+                  className="w-14 h-14 rounded-full object-cover border-2 border-slate-200"
+                />
+              </div>
+            ) : (
+              <div className="hidden md:block" />
+            )}
+            {mode === 'DRIVER' && (
+              <>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">License number</label>
+                  <input
+                    required
+                    disabled={formDisabled}
+                    placeholder="Driver license ID"
+                    value={form.license_number}
+                    onChange={(e) => setForm({ ...form, license_number: e.target.value })}
+                    className="portal-field disabled:bg-slate-50 disabled:text-slate-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Default shift</label>
+                  <select
+                    disabled={formDisabled}
+                    value={form.shift_type}
+                    onChange={(e) => setForm({ ...form, shift_type: e.target.value })}
+                    className="portal-field font-medium disabled:bg-slate-50"
+                  >
+                    {DRIVER_SHIFT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
+            <div className="md:col-span-2 flex justify-end pt-1">
+              <LoadingButton
+                type="submit"
+                loading={saving}
+                loadingLabel="Creating…"
+                disabled={refreshing}
+                className="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-semibold disabled:opacity-50"
+              >
+                Create {mode === 'STAFF' ? 'staff account' : 'driver account'}
+              </LoadingButton>
+            </div>
+          </form>
+          {createdCreds && (
+            <div className="mt-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950">
+              <strong className="block mb-1">Share with the worker</strong>
+              <span className="font-mono">
+                {createdCreds.email} · {createdCreds.password} · {createdCreds.role}
+              </span>
+            </div>
           )}
-          <div className="md:col-span-2 flex justify-end">
-            <LoadingButton
-              type="submit"
-              loading={saving}
-              loadingLabel="Creating…"
-              disabled={refreshing}
-              className="px-4 py-2 rounded-xl bg-brand-600 text-white font-semibold disabled:opacity-50"
-            >
-              Create {mode === 'STAFF' ? 'staff' : 'driver'}
-            </LoadingButton>
-          </div>
-        </form>
-        {createdCreds && (
-          <div className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
-            <strong>Share with the worker:</strong> {createdCreds.email} / {createdCreds.password} ({createdCreds.role})
-          </div>
-        )}
+        </div>
       </div>
 
-      <div className={`glass-panel rounded-2xl border border-slate-200 overflow-hidden ${refreshing ? 'opacity-80' : ''}`}>
-        <div className="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-slate-500" />
-            <span className="text-sm font-bold text-slate-900">
-              Project staff & drivers ({counts.total})
-            </span>
-          </div>
-          <span className="text-[11px] text-slate-500">
-            {counts.staff} staff · {counts.drivers} drivers
+      <div>
+        <div className="portal-table-title">
+          <span className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-slate-600" />
+            Project roster ({counts.total})
           </span>
+          <button
+            type="button"
+            onClick={() => load(true)}
+            disabled={refreshing}
+            className="portal-link text-xs font-semibold disabled:opacity-50"
+          >
+            {refreshing ? 'Refreshing…' : 'Refresh'}
+          </button>
         </div>
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 text-slate-500 uppercase font-semibold">
-            <tr>
-              <th className="p-3">Name</th>
-              <th className="p-3">Email</th>
-              <th className="p-3">Role</th>
-              <th className="p-3">Shift</th>
-              <th className="p-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {workers.map((w) => {
-              const drv = driverByUserId[w.id];
-              return (
-                <tr key={w.id}>
-                  <td className="p-3 font-medium">{w.full_name}</td>
-                  <td className="p-3 font-mono text-slate-500">{w.email}</td>
-                  <td className="p-3">{w.role}</td>
-                  <td className="p-3 font-mono text-slate-600">
-                    {w.role === 'DRIVER' && drv
-                      ? driverShiftLabel(drv.shift_type)
-                      : '—'}
-                  </td>
-                  <td className="p-3 text-right">
-                    {w.role === 'DRIVER' && (
-                      <button
-                        type="button"
-                        disabled={refreshing || savingShiftId === drv?.id}
-                        onClick={() => openShiftEdit(w)}
-                        className="px-2.5 py-1 text-[11px] font-semibold text-brand-700 bg-brand-50 border border-brand-200 rounded-lg disabled:opacity-50"
-                      >
-                        {savingShiftId === drv?.id ? 'Saving…' : 'Change shift'}
-                      </button>
-                    )}
+        <div className={`portal-surface-table portal-table-scroll overflow-x-auto ${refreshing ? 'opacity-90' : ''}`}>
+          <table className="min-w-[720px]">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Role</th>
+                <th>Shift</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {workers.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="text-center text-slate-500 py-10">
+                    No staff or drivers yet. Create the first account above.
                   </td>
                 </tr>
-              );
-            })}
-            {workers.length === 0 && (
-              <tr>
-                <td colSpan={5} className="p-4 text-center text-slate-500 italic">No staff or drivers yet.</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+              )}
+              {workers.map((w) => {
+                const drv = driverByUserId[w.id];
+                return (
+                  <tr key={w.id}>
+                    <td className="font-semibold text-slate-900">{w.full_name}</td>
+                    <td className="font-mono text-slate-600">{w.email}</td>
+                    <td>
+                      <span
+                        className={`portal-chip ${
+                          w.role === 'DRIVER'
+                            ? 'bg-emerald-100 text-emerald-900 border-emerald-200'
+                            : 'bg-slate-100 text-slate-800 border-slate-200'
+                        }`}
+                      >
+                        {w.role}
+                      </span>
+                    </td>
+                    <td className="text-slate-800">
+                      {w.role === 'DRIVER' && drv ? driverShiftLabel(drv.shift_type) : '—'}
+                    </td>
+                    <td>
+                      {w.role === 'DRIVER' && (
+                        <button
+                          type="button"
+                          disabled={refreshing || savingShiftId === drv?.id}
+                          onClick={() => openShiftEdit(w)}
+                          className="portal-action-sm portal-action-sm--emerald disabled:opacity-50"
+                        >
+                          {savingShiftId === drv?.id ? 'Saving…' : 'Change shift'}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {shiftModal && (
         <div className="portal-modal-backdrop fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleSaveDriverShift} className="glass-panel p-6 rounded-2xl w-full max-w-md border border-slate-300 space-y-4 text-xs">
+          <form
+            onSubmit={handleSaveDriverShift}
+            className="glass-panel p-6 rounded-2xl w-full max-w-md border border-slate-300 space-y-4 text-xs bg-white"
+          >
             <h3 className="text-base font-bold text-slate-900">Driver shift — {shiftModal.worker.full_name}</h3>
             <div>
               <label className="text-slate-700 block mb-1 font-medium">Shift</label>
@@ -385,10 +458,12 @@ export default function FleetWorkersPanel({
                 disabled={!!savingShiftId}
                 value={shiftForm.shift_type}
                 onChange={(e) => setShiftForm({ shift_type: e.target.value })}
-                className="w-full p-2.5 rounded-xl border"
+                className="portal-field font-medium"
               >
                 {DRIVER_SHIFT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
                 ))}
               </select>
             </div>
@@ -397,7 +472,7 @@ export default function FleetWorkersPanel({
                 type="button"
                 disabled={!!savingShiftId}
                 onClick={() => setShiftModal(null)}
-                className="px-4 py-2 rounded-xl bg-slate-100 disabled:opacity-50"
+                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-800 font-semibold disabled:opacity-50"
               >
                 Cancel
               </button>

@@ -17,13 +17,6 @@ import {
   formatDayShiftRange
 } from '../constants/countryShiftDefaults.js';
 import {
-  countExternalRidesForDashboard,
-  matchesExternalRideFilter,
-  externalRideStatusLabel,
-  externalRideDriverLine,
-  isExternalRideRequest
-} from '../utils/rideHelpers.js';
-import {
   Globe,
   FolderKanban,
   Users,
@@ -52,35 +45,61 @@ import AdminStatCard from '../components/admin/AdminStatCard.jsx';
 import AdminSectionHeader from '../components/admin/AdminSectionHeader.jsx';
 import PasswordField from '../components/ui/PasswordField.jsx';
 import { POLICY_ROLE_TARGETS, POLICY_ROLE_LABELS } from '../constants/policyRoles.js';
-import { DRIVER_SHIFT_DAY, DRIVER_SHIFT_OPTIONS } from '../constants/driverShifts.js';
+import {
+  DRIVER_SHIFT_DAY,
+  DRIVER_SHIFT_OPTIONS,
+  normalizeDriverShiftType
+} from '../constants/driverShifts.js';
+import { roleLabel, MOVEMENT_CENTER, MOVEMENT_OFFICER_LEGACY } from '../constants/roles.js';
 
 const WORKER_ROLE_FILTERS = [
   { key: 'ALL', label: 'All workers', tone: 'brand', icon: Users },
   { key: 'SYSTEM_ADMIN', label: 'Platform admins', tone: 'amber', icon: ShieldAlert },
-  { key: 'MASTER_PERSON', label: 'Master persons', tone: 'purple', icon: UserCheck },
+  { key: 'MASTER_PERSON', label: 'Country Directors', tone: 'purple', icon: UserCheck },
   { key: 'LOGISTICS_COORDINATOR', label: 'Coordinators', tone: 'blue', icon: FolderKanban },
-  { key: 'MOVEMENT_OFFICER', label: 'Movement officers', tone: 'emerald', icon: Navigation },
+  { key: 'MOVEMENT_OFFICER', label: 'Movement Center', tone: 'emerald', icon: Navigation },
   { key: 'STAFF', label: 'Staff', tone: 'blue', icon: Users },
   { key: 'DRIVER', label: 'Drivers', tone: 'rose', icon: Car }
 ];
 
 const ROLE_LABELS = {
   SYSTEM_ADMIN: 'Platform admin',
-  MASTER_PERSON: 'Master person',
+  MASTER_PERSON: 'Country Director',
   LOGISTICS_COORDINATOR: 'Logistics coordinator',
-  MOVEMENT_OFFICER: 'Movement officer',
+  MOVEMENT_CENTER: 'Movement Center',
+  MOVEMENT_OFFICER: 'Movement Center',
   STAFF: 'Staff',
   DRIVER: 'Driver'
 };
 
+/** Roles System Admin can pick when creating a new web-portal worker. */
 const ASSIGNABLE_ROLES = [
   'SYSTEM_ADMIN',
   'MASTER_PERSON',
   'LOGISTICS_COORDINATOR',
-  'MOVEMENT_OFFICER',
-  'STAFF',
-  'DRIVER'
+  MOVEMENT_CENTER,
+  MOVEMENT_OFFICER_LEGACY
 ];
+
+const MOBILE_APP_ROLES = new Set(['STAFF', 'DRIVER']);
+
+function userMatchesRoleFilter(user, filterKey) {
+  if (filterKey === 'ALL') return true;
+  if (filterKey === 'MOVEMENT_OFFICER' || filterKey === MOVEMENT_CENTER) {
+    return user.role === MOVEMENT_CENTER || user.role === MOVEMENT_OFFICER_LEGACY;
+  }
+  return user.role === filterKey;
+}
+
+function editModalTitle(role) {
+  if (role === 'MASTER_PERSON') return 'Edit Country Director';
+  if (role === 'STAFF') return 'Edit staff account';
+  if (role === 'DRIVER') return 'Edit driver account';
+  if (role === MOVEMENT_CENTER || role === MOVEMENT_OFFICER_LEGACY) return 'Edit Movement Center account';
+  if (role === 'LOGISTICS_COORDINATOR') return 'Edit logistics coordinator';
+  if (role === 'SYSTEM_ADMIN') return 'Edit platform admin';
+  return 'Edit worker account';
+}
 
 export default function AdminView() {
   const dispatch = useDispatch();
@@ -88,6 +107,7 @@ export default function AdminView() {
   const { section: activeTab } = usePortalNav();
   const [users, setUsers] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
+  const [auditsLoading, setAuditsLoading] = useState(false);
   const [personalFuelRecoveries, setPersonalFuelRecoveries] = useState([]);
   const [policies, setPolicies] = useState([]);
 
@@ -134,19 +154,21 @@ export default function AdminView() {
     full_name: '',
     phone_number: '',
     is_active: true,
-    role: 'STAFF',
+    role: 'LOGISTICS_COORDINATOR',
     project_id: '',
     country_id: '',
     master_project_ids: [],
     password: '',
-    language_preference: 'en'
+    language_preference: 'en',
+    license_number: '',
+    shift_type: DRIVER_SHIFT_DAY
   });
   const [workerForm, setWorkerForm] = useState({
     full_name: '',
     email: '',
     password: '',
     phone_number: '',
-    role: 'STAFF',
+    role: 'LOGISTICS_COORDINATOR',
     country_id: '',
     project_id: '',
     license_number: '',
@@ -200,7 +222,6 @@ export default function AdminView() {
     dispatch(fetchCountries());
     dispatch(fetchProjects());
     loadUsers();
-    loadAudits();
     loadPersonalFuel();
     loadPolicies();
     loadRides();
@@ -211,6 +232,10 @@ export default function AdminView() {
     setUserRoleFilter('ALL');
     setFuelListFilter('ALL');
     setRideStatusFilter('ALL');
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab === 'audit') loadAudits();
   }, [activeTab]);
 
   const loadRides = async () => {
@@ -231,9 +256,8 @@ export default function AdminView() {
     total: rides.length,
     pending: rides.filter((r) => ['PENDING', 'APPROVED'].includes(r.status)).length,
     active: rides.filter((r) =>
-      ['ASSIGNED', 'ACCEPTED', 'HEADING_TO_PICKUP', 'ARRIVED', 'IN_TRANSIT', 'PASSENGER_PICKED_UP', 'EXTERNAL_AUTHORIZED'].includes(r.status)
+      ['ASSIGNED', 'ACCEPTED', 'HEADING_TO_PICKUP', 'ARRIVED', 'IN_TRANSIT', 'PASSENGER_PICKED_UP'].includes(r.status)
     ).length,
-    external: countExternalRidesForDashboard(rides),
     completed: rides.filter((r) => r.status === 'COMPLETED').length,
     cancelled: rides.filter((r) => ['CANCELLED', 'REJECTED'].includes(r.status)).length
   };
@@ -243,10 +267,8 @@ export default function AdminView() {
       ? rides
       : rideStatusFilter === 'ACTIVE'
         ? rides.filter((r) =>
-            ['ASSIGNED', 'ACCEPTED', 'HEADING_TO_PICKUP', 'ARRIVED', 'IN_TRANSIT', 'PASSENGER_PICKED_UP', 'EXTERNAL_AUTHORIZED'].includes(r.status)
+            ['ASSIGNED', 'ACCEPTED', 'HEADING_TO_PICKUP', 'ARRIVED', 'IN_TRANSIT', 'PASSENGER_PICKED_UP'].includes(r.status)
           )
-        : rideStatusFilter === 'EXTERNAL'
-          ? rides.filter(matchesExternalRideFilter)
           : rideStatusFilter === 'PENDING'
             ? rides.filter((r) => ['PENDING', 'APPROVED'].includes(r.status))
             : rides.filter((r) => r.status === rideStatusFilter);
@@ -264,13 +286,49 @@ export default function AdminView() {
   };
 
   const loadAudits = async () => {
+    setAuditsLoading(true);
     try {
-      setAuditLogs([
-        { id: '1', action: 'PROJECT_CREATED', entity_type: 'PROJECT', entity_id: 'proj-eth-a', ip_address: '127.0.0.1', created_at: new Date().toISOString() },
-        { id: '2', action: 'MASTER_PERSON_ASSIGNED', entity_type: 'USER', entity_id: 'usr-master-a', ip_address: '127.0.0.1', created_at: new Date(Date.now() - 3600000).toISOString() },
-        { id: '3', action: 'VEHICLE_REGISTERED', entity_type: 'VEHICLE', entity_id: 'veh-01', ip_address: '127.0.0.1', created_at: new Date(Date.now() - 7200000).toISOString() }
-      ]);
-    } catch (e) {}
+      const res = await apiRequest('/audit-logs?limit=500');
+      setAuditLogs(res.data || []);
+    } catch (e) {
+      setAuditLogs([]);
+    } finally {
+      setAuditsLoading(false);
+    }
+  };
+
+  const formatAuditActionLabel = (action) => {
+    const labels = {
+      USER_LOGIN: 'User signed in',
+      USER_CREATED: 'User created',
+      USER_UPDATED: 'User updated',
+      USER_DELETED: 'User removed',
+      PROJECT_CREATED: 'Project created',
+      PROJECT_UPDATED: 'Project updated',
+      MASTER_PERSON_ASSIGNED: 'Country Director assigned',
+      VEHICLE_REGISTERED: 'Vehicle registered',
+      VEHICLE_UPDATED: 'Vehicle updated',
+      DISPATCH_ASSIGNED: 'Trip assigned',
+      DISPATCH_COMPLETED: 'Trip completed',
+      DISPATCH_CANCELLED: 'Trip cancelled'
+    };
+    return labels[action] || (action ? String(action).replace(/_/g, ' ') : '—');
+  };
+
+  const formatAuditDetail = (entry) => {
+    const summary = [];
+    const nv = entry.new_values;
+    if (nv && typeof nv === 'object') {
+      if (nv.email) summary.push(nv.email);
+      if (nv.user_email) summary.push(nv.user_email);
+      if (nv.role) summary.push(nv.role);
+      if (nv.name) summary.push(nv.name);
+    }
+    if (summary.length) return summary.join(' · ');
+    if (nv && typeof nv === 'object' && Object.keys(nv).length) {
+      return JSON.stringify(nv);
+    }
+    return '—';
   };
 
   const loadPersonalFuel = async () => {
@@ -384,7 +442,7 @@ export default function AdminView() {
       });
       await loadUsers();
     } catch (err) {
-      alert(err.message || 'Failed to create master person');
+      alert(err.message || 'Failed to create Country Director');
     } finally {
       setSavingMaster(false);
     }
@@ -499,7 +557,7 @@ export default function AdminView() {
   const unpaidFuelCount = personalFuelRecoveries.filter((r) => r.settlement_status === 'UNPAID').length;
 
   const filteredUsers =
-    userRoleFilter === 'ALL' ? users : users.filter((u) => u.role === userRoleFilter);
+    userRoleFilter === 'ALL' ? users : users.filter((u) => userMatchesRoleFilter(u, userRoleFilter));
 
   const filteredFuel =
     fuelListFilter === 'ALL'
@@ -568,16 +626,20 @@ export default function AdminView() {
 
   const openEditUser = (u) => {
     setEditingUser(u);
+    const role =
+      u.role === MOVEMENT_OFFICER_LEGACY ? MOVEMENT_CENTER : u.role;
     setEditUserForm({
       full_name: u.full_name,
       phone_number: u.phone_number || '',
       is_active: u.is_active !== false,
-      role: u.role,
+      role,
       project_id: u.project_id || '',
       country_id: u.country_id || '',
       master_project_ids: u.master_project_ids || [],
       password: '',
-      language_preference: u.language_preference || 'en'
+      language_preference: u.language_preference || 'en',
+      license_number: u.license_number || '',
+      shift_type: normalizeDriverShiftType(u.shift_type || DRIVER_SHIFT_DAY)
     });
   };
 
@@ -626,7 +688,7 @@ export default function AdminView() {
   };
 
   const countUsersForRoleFilter = (key) =>
-    key === 'ALL' ? users.length : users.filter((u) => u.role === key).length;
+    key === 'ALL' ? users.length : users.filter((u) => userMatchesRoleFilter(u, key)).length;
 
   const handleCreateWorker = async (e) => {
     e.preventDefault();
@@ -672,7 +734,7 @@ export default function AdminView() {
         email: '',
         password: '',
         phone_number: '',
-        role: 'STAFF',
+        role: 'LOGISTICS_COORDINATOR',
         country_id: '',
         project_id: '',
         license_number: '',
@@ -709,6 +771,17 @@ export default function AdminView() {
       const body = { ...editUserForm };
       if (!body.password) delete body.password;
       if (editingUser.role !== 'MASTER_PERSON') delete body.master_project_ids;
+      if (MOBILE_APP_ROLES.has(editingUser.role)) {
+        delete body.role;
+      } else if (body.role === MOVEMENT_OFFICER_LEGACY) {
+        body.role = MOVEMENT_CENTER;
+      }
+      if (editingUser.role !== 'DRIVER') {
+        delete body.license_number;
+        delete body.shift_type;
+      } else {
+        body.license_number = body.license_number?.trim() || '';
+      }
       await apiRequest(`/users/${editingUser.id}`, { method: 'PATCH', body });
       loadUsers();
       await dispatch(fetchProjects());
@@ -730,7 +803,7 @@ export default function AdminView() {
         }}
         className="px-4 py-2 bg-white border border-brand-200 text-brand-700 hover:bg-brand-50 rounded-xl text-xs font-semibold flex items-center gap-1.5"
       >
-        <UserCheck className="w-4 h-4" /> New Master Person
+        <UserCheck className="w-4 h-4" /> New Country Director
       </button>
       <button
         type="button"
@@ -771,7 +844,6 @@ export default function AdminView() {
               { key: 'ALL', label: 'All trips', value: rideStats.total, tone: 'brand' },
               { key: 'PENDING', label: 'Pending', value: rideStats.pending, tone: 'amber' },
               { key: 'ACTIVE', label: 'In progress', value: rideStats.active, tone: 'blue' },
-              { key: 'EXTERNAL', label: 'Uber / RIDE', value: rideStats.external, tone: 'purple' },
               { key: 'COMPLETED', label: 'Completed', value: rideStats.completed, tone: 'emerald' },
               { key: 'CANCELLED', label: 'Cancelled', value: rideStats.cancelled, tone: 'rose' }
             ].map((card) => (
@@ -835,34 +907,18 @@ export default function AdminView() {
                           {ride.destination_address || ride.destination_location || '—'}
                         </td>
                         <td className="p-3.5">
-                          <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] ${
-                            isExternalRideRequest(ride)
-                              ? 'bg-violet-100 text-violet-900'
-                              : 'bg-slate-100 text-slate-800'
-                          }`}>
-                            {isExternalRideRequest(ride) ? externalRideStatusLabel(ride) : ride.status}
+                          <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-slate-100 text-slate-800">
+                            {ride.status}
                           </span>
                         </td>
                         <td className="p-3.5 text-[11px]">
-                          {isExternalRideRequest(ride) ? (
-                            <>
-                              <span className="font-semibold text-violet-900">
-                                {externalRideDriverLine(ride)?.name || 'External taxi'}
-                              </span>
-                              <br />
-                              <span className="text-slate-500 font-mono">
-                                {externalRideDriverLine(ride)?.plate || ride.external_provider || ''}
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              {ride.assignment?.driver?.full_name || '—'}
-                              <br />
-                              <span className="text-slate-500 font-mono">
-                                {ride.assignment?.vehicle?.plate_number || ''}
-                              </span>
-                            </>
-                          )}
+                          <>
+                            {ride.assignment?.driver?.full_name || ride.assigned_driver_name || '—'}
+                            <br />
+                            <span className="text-slate-500 font-mono">
+                              {ride.assignment?.vehicle?.plate_number || ride.assigned_vehicle_plate || ''}
+                            </span>
+                          </>
                         </td>
                         <td className="p-3.5 font-mono text-slate-500">
                           {ride.created_at ? new Date(ride.created_at).toLocaleString() : '—'}
@@ -879,13 +935,13 @@ export default function AdminView() {
         </div>
       )}
 
-      {/* Projects hub: countries, projects, master persons */}
+      {/* Projects hub: countries, projects, Country Directors */}
       {activeTab === 'projects' && (
         <div className="space-y-4">
           <AdminSectionHeader
             icon={FolderKanban}
-            title="Projects & Master Persons"
-            subtitle="Click a category to open its list. You can assign masters when creating projects or later from the project row."
+            title="Projects & Directors"
+            subtitle="Click a category to open its list. You can assign Country Directors when creating projects or later from the project row."
             actions={projectActions}
           />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -907,7 +963,7 @@ export default function AdminView() {
             />
             <AdminStatCard
               icon={UserCheck}
-              label="Master persons"
+              label="Country Directors"
               value={masterPersons.length}
               tone="brand"
               active={projectsPanel === 'masters'}
@@ -917,7 +973,7 @@ export default function AdminView() {
 
           {!projectsPanel && (
             <p className="text-sm text-slate-500 text-center py-8 border border-dashed border-slate-200 rounded-xl bg-slate-50/50">
-              Select <strong>Countries</strong>, <strong>Projects</strong>, or <strong>Master persons</strong> above to view and edit records.
+              Select <strong>Countries</strong>, <strong>Projects</strong>, or <strong>Country Directors</strong> above to view and edit records.
             </p>
           )}
 
@@ -975,7 +1031,7 @@ export default function AdminView() {
           {projectsPanel === 'masters' && (
             <div className="glass-panel rounded-2xl overflow-hidden border border-slate-200">
               <div className="p-4 border-b border-slate-200 flex items-center justify-between">
-                <h2 className="text-sm font-bold text-slate-900">Master person accounts</h2>
+                <h2 className="text-sm font-bold text-slate-900">Country Director accounts</h2>
                 <span className="text-xs text-slate-400">{masterPersons.length} accounts</span>
               </div>
               <table className="w-full text-left text-xs">
@@ -1041,7 +1097,7 @@ export default function AdminView() {
                   <th className="p-3.5">Project Name</th>
                   <th className="p-3.5">Country</th>
                   <th className="p-3.5">Code</th>
-                  <th className="p-3.5">Master Person(s)</th>
+                  <th className="p-3.5">Country Director(s)</th>
                   <th className="p-3.5">Fleet Size</th>
                   <th className="p-3.5">Vehicle Sharing</th>
                   <th className="p-3.5">Status</th>
@@ -1091,7 +1147,7 @@ export default function AdminView() {
                         onClick={() => openAssignMaster(proj.id)}
                         className="px-2.5 py-1 text-[11px] font-semibold text-brand-700 bg-brand-50 border border-brand-200 rounded-lg hover:bg-brand-100"
                       >
-                        {proj.masterPersons?.length ? 'Change master' : 'Assign master'}
+                        {proj.masterPersons?.length ? 'Change director' : 'Assign director'}
                       </button>
                       {proj.is_active !== false ? (
                         <button
@@ -1119,8 +1175,8 @@ export default function AdminView() {
             </table>
           </div>
           <p className="text-xs text-slate-500 px-1">
-            Create a project without a master, then use <strong className="text-slate-700">Assign master</strong> or create a
-            master person first and link them when creating the project.
+            Create a project without a director, then use <strong className="text-slate-700">Assign director</strong> or create a
+            Country Director first and link them when creating the project.
           </p>
         </div>
         )
@@ -1351,7 +1407,7 @@ export default function AdminView() {
           <AdminSectionHeader
             icon={Users}
             title="All workers"
-            subtitle="Every account on the platform — admins, master persons, coordinators, movement officers, staff, and drivers. Click a role to list and edit."
+            subtitle="Every account on the platform — admins, Country Directors, coordinators, movement officers, staff, and drivers. Click a role to list and edit."
             actions={
               <button
                 type="button"
@@ -1418,7 +1474,7 @@ export default function AdminView() {
                   <td className="p-3.5 font-mono text-slate-500">{u.email}</td>
                   <td className="p-3.5">
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-300">
-                      {ROLE_LABELS[u.role] || u.role}
+                      {roleLabel(u.role) || ROLE_LABELS[u.role] || u.role}
                     </span>
                   </td>
                   <td className="p-3.5 text-slate-600">{u.project_name || '—'}</td>
@@ -1460,34 +1516,61 @@ export default function AdminView() {
             <AdminStatCard icon={Activity} label="Logged events" value={auditLogs.length} tone="rose" hint="Detail below" />
           </div>
         <div className="glass-panel rounded-2xl overflow-hidden border border-slate-200">
-          <div className="p-4 border-b border-slate-200 flex items-center justify-between">
+          <div className="p-4 border-b border-slate-200 flex items-center justify-between gap-3">
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-rose-400" /> Security & Platform Audit Trail
             </h2>
-            <span className="text-xs text-slate-400">Append-Only Immutable Log</span>
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-slate-400 hidden sm:inline">Append-only event log</span>
+              <button type="button" onClick={loadAudits} className="portal-link" disabled={auditsLoading}>
+                {auditsLoading ? 'Loading…' : 'Refresh'}
+              </button>
+            </div>
           </div>
-          <table className="w-full text-left text-xs">
+          <div className="portal-table-scroll overflow-x-auto">
+          <table className="w-full text-left text-xs min-w-[960px]">
             <thead className="bg-slate-50 text-slate-400 uppercase font-semibold border-b border-slate-200">
               <tr>
-                <th className="p-3.5">Action Event</th>
+                <th className="p-3.5">Action</th>
+                <th className="p-3.5">Who</th>
+                <th className="p-3.5">Project</th>
                 <th className="p-3.5">Entity</th>
-                <th className="p-3.5">Entity ID</th>
-                <th className="p-3.5">IP Address</th>
-                <th className="p-3.5">Timestamp</th>
+                <th className="p-3.5">Details</th>
+                <th className="p-3.5">IP</th>
+                <th className="p-3.5">When</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60 text-slate-700">
-              {auditLogs.map(a => (
-                <tr key={a.id} className="hover:bg-slate-50 font-mono">
-                  <td className="p-3.5 text-slate-900 font-bold">{a.action}</td>
-                  <td className="p-3.5 text-slate-400">{a.entity_type}</td>
-                  <td className="p-3.5 text-brand-600">{a.entity_id}</td>
-                  <td className="p-3.5 text-slate-500">{a.ip_address}</td>
-                  <td className="p-3.5 text-slate-500">{new Date(a.created_at).toLocaleString()}</td>
+              {auditsLoading && (
+                <tr>
+                  <td colSpan={7} className="p-8 text-center text-slate-400">Loading audit events…</td>
+                </tr>
+              )}
+              {!auditsLoading && auditLogs.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="p-8 text-center text-slate-400">No audit events recorded yet.</td>
+                </tr>
+              )}
+              {!auditsLoading && auditLogs.map(a => (
+                <tr key={a.id} className="hover:bg-slate-50">
+                  <td className="p-3.5 text-slate-900 font-semibold">{formatAuditActionLabel(a.action)}</td>
+                  <td className="p-3.5 text-slate-600">
+                    <span className="font-medium text-slate-800">{a.actor_name || 'System'}</span>
+                    {a.actor_email ? <span className="block text-slate-400 font-mono text-[10px]">{a.actor_email}</span> : null}
+                  </td>
+                  <td className="p-3.5 text-slate-500">{a.project_name || (a.project_id ? a.project_id : '—')}</td>
+                  <td className="p-3.5 text-slate-500">
+                    <span className="text-slate-400">{a.entity_type}</span>
+                    {a.entity_id ? <span className="block font-mono text-[10px] text-brand-600">{a.entity_id}</span> : null}
+                  </td>
+                  <td className="p-3.5 text-slate-500 max-w-[200px] truncate" title={formatAuditDetail(a)}>{formatAuditDetail(a)}</td>
+                  <td className="p-3.5 text-slate-500 font-mono">{a.ip_address || '—'}</td>
+                  <td className="p-3.5 text-slate-500 whitespace-nowrap">{new Date(a.created_at).toLocaleString()}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         </div>
         </div>
       )}
@@ -1570,7 +1653,7 @@ export default function AdminView() {
         <div className="portal-modal-backdrop fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="glass-panel p-6 rounded-2xl w-full max-w-md border border-slate-300 space-y-4 max-h-[90vh] overflow-y-auto">
             <h3 className="text-base font-bold text-slate-900">
-              {editingUser.role === 'MASTER_PERSON' ? 'Edit master person' : 'Edit worker'}
+              {editModalTitle(editingUser.role)}
             </h3>
             <p className="text-xs text-slate-500 font-mono">{editingUser.email}</p>
             <form onSubmit={handleSaveUserEdit} className="space-y-3 text-xs">
@@ -1591,19 +1674,57 @@ export default function AdminView() {
                   className="w-full p-2.5 rounded-xl border border-slate-300 text-slate-900"
                 />
               </div>
-              {editingUser.role !== 'MASTER_PERSON' && (
-                <div>
-                  <label className="text-slate-700 block mb-1 font-medium">Role</label>
+              <div>
+                <label className="text-slate-700 block mb-1 font-medium">Role</label>
+                {MOBILE_APP_ROLES.has(editingUser.role) ? (
+                  <>
+                    <p className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-semibold">
+                      {roleLabel(editingUser.role)}
+                    </p>
+                    <p className="text-[10px] text-slate-500 mt-1 leading-relaxed">
+                      Staff and driver logins are created in Movement Center. Here you can update name, phone, project, and status.
+                    </p>
+                  </>
+                ) : editingUser.role === 'MASTER_PERSON' ? (
+                  <p className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-semibold">
+                    {roleLabel('MASTER_PERSON')}
+                  </p>
+                ) : (
                   <select
                     value={editUserForm.role}
                     onChange={(e) => setEditUserForm({ ...editUserForm, role: e.target.value })}
                     className="w-full p-2.5 rounded-xl border border-slate-300 text-slate-900"
                   >
                     {ASSIGNABLE_ROLES.map((r) => (
-                      <option key={r} value={r}>{ROLE_LABELS[r] || r}</option>
+                      <option key={r} value={r}>{ROLE_LABELS[r] || roleLabel(r) || r}</option>
                     ))}
                   </select>
-                </div>
+                )}
+              </div>
+              {editingUser.role === 'DRIVER' && (
+                <>
+                  <div>
+                    <label className="text-slate-700 block mb-1 font-medium">License number</label>
+                    <input
+                      required
+                      value={editUserForm.license_number}
+                      onChange={(e) => setEditUserForm({ ...editUserForm, license_number: e.target.value })}
+                      className="w-full p-2.5 rounded-xl border border-slate-300 text-slate-900 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-700 block mb-1 font-medium">Driver shift</label>
+                    <select
+                      value={editUserForm.shift_type}
+                      onChange={(e) => setEditUserForm({ ...editUserForm, shift_type: e.target.value })}
+                      className="w-full p-2.5 rounded-xl border border-slate-300 text-slate-900"
+                    >
+                      {DRIVER_SHIFT_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                </>
               )}
               <div>
                 <label className="text-slate-700 block mb-1 font-medium">Country</label>
@@ -2005,7 +2126,7 @@ export default function AdminView() {
                 />
               </div>
               <div>
-                <label className="text-slate-700 block mb-1 font-medium">Master person</label>
+                <label className="text-slate-700 block mb-1 font-medium">Country Director</label>
                 <select
                   value={editProjectForm.master_person_id}
                   onChange={(e) => setEditProjectForm({ ...editProjectForm, master_person_id: e.target.value })}
@@ -2093,12 +2214,12 @@ export default function AdminView() {
         </div>
       )}
 
-      {/* Modal: Create Master Person */}
+      {/* Modal: Create Country Director */}
       {showMasterModal && (
         <div className="portal-modal-backdrop fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="glass-panel p-6 rounded-2xl w-full max-w-md border border-slate-300 space-y-4 max-h-[90vh] overflow-y-auto">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <UserCheck className="w-5 h-5 text-brand-600" /> Create Master Person
+              <UserCheck className="w-5 h-5 text-brand-600" /> Create Country Director
             </h3>
             {createdMasterCreds ? (
               <div className="space-y-3 text-xs">
@@ -2209,14 +2330,14 @@ export default function AdminView() {
         </div>
       )}
 
-      {/* Modal: Assign master to existing project */}
+      {/* Modal: Assign Country Director to existing project */}
       {showAssignMasterModal && (
         <div className="portal-modal-backdrop fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="glass-panel p-6 rounded-2xl w-full max-w-sm border border-slate-300 space-y-4">
-            <h3 className="text-base font-bold text-slate-900">Assign Master Person</h3>
+            <h3 className="text-base font-bold text-slate-900">Assign Country Director</h3>
             <form onSubmit={handleConfirmAssignMaster} className="space-y-3 text-xs">
               <div>
-                <label className="text-slate-700 block mb-1 font-medium">Master person</label>
+                <label className="text-slate-700 block mb-1 font-medium">Country Director</label>
                 <select
                   required
                   value={assignMasterUserId}
@@ -2267,7 +2388,7 @@ export default function AdminView() {
                   required
                   value={projectForm.country_id}
                   onChange={e => setProjectForm({ ...projectForm, country_id: e.target.value })}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white"
+                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-slate-900"
                 >
                   <option value="">Select country...</option>
                   {countries.map(c => (
@@ -2283,7 +2404,7 @@ export default function AdminView() {
                   placeholder="e.g. Project A - Addis Health Outreach"
                   value={projectForm.name}
                   onChange={e => setProjectForm({ ...projectForm, name: e.target.value })}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white"
+                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-slate-900"
                 />
               </div>
               <div>
@@ -2294,7 +2415,7 @@ export default function AdminView() {
                   placeholder="e.g. ETH-HLTH-A"
                   value={projectForm.code}
                   onChange={e => setProjectForm({ ...projectForm, code: e.target.value })}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white"
+                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-slate-900"
                 />
               </div>
               <div>
@@ -2315,12 +2436,12 @@ export default function AdminView() {
                   placeholder="Mission scope, regional zones..."
                   value={projectForm.description}
                   onChange={e => setProjectForm({ ...projectForm, description: e.target.value })}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white"
+                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-slate-900"
                 />
               </div>
               <div>
                 <label className="text-slate-700 block mb-1 font-medium">
-                  Assign Master Person <span className="text-slate-400 font-normal">(optional)</span>
+                  Assign Country Director <span className="text-slate-400 font-normal">(optional)</span>
                 </label>
                 <select
                   value={projectForm.master_person_id}
@@ -2336,7 +2457,7 @@ export default function AdminView() {
                 </select>
                 {masterPersons.length === 0 && (
                   <p className="text-[10px] text-amber-700 mt-1">
-                    No master persons yet. Use &quot;New Master Person&quot; first, or leave unassigned.
+                    No Country Directors yet. Use &quot;New Country Director&quot; first, or leave unassigned.
                   </p>
                 )}
               </div>

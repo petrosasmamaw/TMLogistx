@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import useStaffActiveTrip from '../hooks/useStaffActiveTrip';
 import {
   View,
@@ -6,15 +6,11 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  Linking,
   Alert,
-  TextInput,
   ActivityIndicator
 } from 'react-native';
 import { useSelector, useDispatch } from 'react-redux';
 import {
-  startExternalTrip,
-  completeExternalTrip,
   cancelTrip,
   clearActiveTrip,
   updateTripStatus,
@@ -33,12 +29,10 @@ import { getCoordinationMessage } from '../utils/tripLocationRules';
 import InfoRow from '../components/ui/InfoRow';
 import TripContactCard from '../components/TripContactCard';
 import RideMapScreen from '../components/RideMapScreen';
-import { MapStaffStatusOverlay, MapExternalRideOverlay } from '../components/MapTripStatusOverlay';
+import { MapStaffStatusOverlay } from '../components/MapTripStatusOverlay';
 import PageShell from '../components/PageShell';
 import StaffActiveEmptyState from '../components/StaffActiveEmptyState';
 import { useSheetBanner } from '../context/SheetBannerContext';
-import useDriveDistanceCounter from '../hooks/useDriveDistanceCounter';
-import store from '../store';
 
 export const ActiveRideScreen = ({ onNavigateToRequest }) => {
   const dispatch = useDispatch();
@@ -52,63 +46,12 @@ export const ActiveRideScreen = ({ onNavigateToRequest }) => {
 
   const liveTrip = activeTrip;
 
-  const externalSessionKey =
-    liveTrip?.id && (liveTrip.external_authorized || liveTrip.external_provider)
-      ? `external-${liveTrip.id}`
-      : null;
-  const externalCounter = useDriveDistanceCounter(externalSessionKey);
-  const externalResumeRef = useRef(false);
   const displayTrip =
     liveTrip && !terminalStatuses.has(String(liveTrip.status || '').toUpperCase())
       ? liveTrip
       : null;
 
-  // External Ride State
-  const [fareAmount, setFareAmount] = useState('');
-  const [receiptNotes, setReceiptNotes] = useState('');
-  const [showFareInput, setShowFareInput] = useState(false);
-  const [computedDistance, setComputedDistance] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-
-  // Timer for active external ride
-  useEffect(() => {
-    let timer = null;
-    if (activeTrip?.status === 'IN_TRANSIT' && (activeTrip?.external_authorized || activeTrip?.external_provider)) {
-      timer = setInterval(() => {
-        setElapsedSeconds(prev => prev + 1);
-      }, 1000);
-    } else {
-      setElapsedSeconds(0);
-    }
-    return () => clearInterval(timer);
-  }, [activeTrip?.status, activeTrip?.external_authorized]);
-
-  useEffect(() => {
-    externalResumeRef.current = false;
-  }, [activeTrip?.id]);
-
-  useEffect(() => {
-    const externalInTransit =
-      activeTrip?.status === 'IN_TRANSIT' &&
-      (activeTrip?.external_authorized ||
-        activeTrip?.external_provider ||
-        !activeTrip?.assigned_driver_id);
-    if (!activeTrip?.id || !externalInTransit) return;
-    if (externalCounter.isTracking || externalCounter.isEnded) return;
-    if (externalResumeRef.current) return;
-    externalResumeRef.current = true;
-    void externalCounter.startCounter(true);
-  }, [
-    activeTrip?.id,
-    activeTrip?.status,
-    activeTrip?.external_authorized,
-    activeTrip?.external_provider,
-    activeTrip?.assigned_driver_id,
-    externalCounter.isTracking,
-    externalCounter.isEnded,
-    externalCounter.startCounter,
-  ]);
 
   const handleCancelTrip = () => {
     Alert.alert(
@@ -137,18 +80,6 @@ export const ActiveRideScreen = ({ onNavigateToRequest }) => {
         }
       ]
     );
-  };
-
-  const handleCallRideHotline = () => {
-    Linking.openURL('tel:8294').catch(() => {
-      Alert.alert('Hotline', 'Dialing RIDE Ethiopia at 8294');
-    });
-  };
-
-  const handleOpenTaxiApp = () => {
-    Linking.openURL('https://ride8294.com').catch(() => {
-      Alert.alert('RIDE Service', 'Opening RIDE transport portal');
-    });
   };
 
   const refreshActiveTrip = async (silent = true) => {
@@ -192,103 +123,6 @@ export const ActiveRideScreen = ({ onNavigateToRequest }) => {
     }
   };
 
-  // Staff starts the authorized external ride
-  const handleStartExternalRide = async () => {
-    try {
-      setIsSubmitting(true);
-      const startLat = gps.latitude || liveTrip.pickup_latitude || 8.9806;
-      const startLng = gps.longitude || liveTrip.pickup_longitude || 38.7997;
-      const startTime = new Date().toISOString();
-
-      await apiClient.startExternalRide(
-        liveTrip.id,
-        startLat,
-        startLng,
-        liveTrip.pickup_location
-      );
-
-      dispatch(startExternalTrip({
-        tripId: liveTrip.id,
-        startLat,
-        startLng,
-        startTime
-      }));
-
-      await externalCounter.startCounter(true);
-      externalResumeRef.current = true;
-
-      Alert.alert(
-        t('uberAuthorizedBadge'),
-        t('rideStartedNotice') || 'Ride started! Departure coordinates and time logged.'
-      );
-    } catch (err) {
-      Alert.alert('Error', err.message || 'Could not start ride');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  // Staff reaches destination and presses End Ride — stop GPS counter
-  const handleEndExternalRide = async () => {
-    try {
-      await externalCounter.endCounter();
-      const session = store.getState().gps.driveSession;
-      const km = parseFloat((session.gpsTrackedKm || 0).toFixed(2));
-      setComputedDistance(km > 0 ? km : 0);
-      setShowFareInput(true);
-    } catch (err) {
-      Alert.alert('Location', err.message || 'Could not stop distance counter');
-    }
-  };
-
-  // Staff submits paid fare and notes
-  const handleSubmitExternalExpense = async () => {
-    if (!fareAmount.trim() || isNaN(parseFloat(fareAmount))) {
-      Alert.alert('Validation', 'Please enter a valid fare amount paid.');
-      return;
-    }
-
-    try {
-      setIsSubmitting(true);
-      const fare = parseFloat(fareAmount);
-      const endLat = gps.latitude || liveTrip.destination_latitude || 9.0150;
-      const endLng = gps.longitude || liveTrip.destination_longitude || 38.7620;
-
-      await apiClient.completeExternalRide({
-        request_id: liveTrip.id,
-        end_lat: endLat,
-        end_lng: endLng,
-        end_address: liveTrip.destination_location,
-        fare_amount: fare,
-        currency: 'ETB',
-        provider_name: liveTrip.external_provider || 'Uber / RIDE',
-        receipt_notes: receiptNotes,
-        distance_km: computedDistance,
-        gps_tracked_distance_km: computedDistance,
-      });
-
-      dispatch(completeExternalTrip({
-        tripId: liveTrip.id,
-        distanceKm: computedDistance,
-        fareAmount: fare,
-        currency: 'ETB',
-        notes: receiptNotes
-      }));
-
-      externalCounter.resetCounter();
-
-      setShowFareInput(false);
-      Alert.alert(
-        '✓ Trip Completed',
-        `Distance: ${computedDistance} km\nFare Paid: ${fare} ETB\nExpense submitted for reimbursement!`
-      );
-    } catch (err) {
-      Alert.alert('Error', err.message || 'Could not submit expense');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   const goToRequestPage = () => {
     if (typeof onNavigateToRequest === 'function') {
       onNavigateToRequest();
@@ -321,27 +155,11 @@ export const ActiveRideScreen = ({ onNavigateToRequest }) => {
 
   const trip = displayTrip;
 
-  const isExternalAuthorized = trip.status === 'EXTERNAL_AUTHORIZED';
-  const isExternalInTransit = trip.status === 'IN_TRANSIT' && (trip.external_authorized || trip.external_provider || !trip.assigned_driver_id);
-  const isExternalCompleted = trip.status === 'COMPLETED' && (trip.external_cost || trip.external_authorized);
-  const isExternalRide = !!(trip.external_authorized || trip.external_provider);
-
-  const mapPickupLat = isExternalInTransit
-    ? trip.external_start_lat ?? trip.pickup_latitude
-    : isExternalRide && isExternalAuthorized
-      ? null
-      : trip.pickup_latitude;
-  const mapPickupLng = isExternalInTransit
-    ? trip.external_start_lng ?? trip.pickup_longitude
-    : isExternalRide && isExternalAuthorized
-      ? null
-      : trip.pickup_longitude;
-
-  const formatTimer = (sec) => {
-    const mins = Math.floor(sec / 60);
-    const s = sec % 60;
-    return `${mins < 10 ? '0' : ''}${mins}:${s < 10 ? '0' : ''}${s}`;
-  };
+  const mapPickupLat = trip.pickup_latitude;
+  const mapPickupLng = trip.pickup_longitude;
+  const awaitingFleet =
+    trip.status === 'EXTERNAL_AUTHORIZED' ||
+    (['ASSIGNED', 'ACCEPTED'].includes(trip.status) && !trip.assigned_driver_name);
 
   return (
     <RideMapScreen
@@ -354,7 +172,7 @@ export const ActiveRideScreen = ({ onNavigateToRequest }) => {
             mode="staff"
             fillContainer
             showChrome={false}
-            alwaysShow={isExternalRide}
+            alwaysShow
             tripStatus={trip.status}
             trip={trip}
             pickupLat={mapPickupLat}
@@ -368,25 +186,12 @@ export const ActiveRideScreen = ({ onNavigateToRequest }) => {
             speedKmh={gps.speedKmh}
             heading={gps.heading}
             etaMinutes={trip.eta_minutes || 8}
-            distanceKm={
-              isExternalInTransit && externalCounter.isTracking
-                ? `${externalCounter.gpsKm.toFixed(2)} km`
-                : formatDistanceDisplay(trip)
-            }
+            distanceKm={formatDistanceDisplay(trip)}
           />
-          {isExternalRide ? (
-            <MapExternalRideOverlay
-              provider={trip.external_provider}
-              gpsKm={externalCounter.gpsKm}
-              isTracking={externalCounter.isTracking || isExternalInTransit}
-              requestLabel={trip.request_number || trip.request_code}
-            />
-          ) : !isExternalAuthorized && !isExternalInTransit && !isExternalCompleted ? (
-            <MapStaffStatusOverlay
-              status={trip.status}
-              requestLabel={trip.request_number || trip.request_code}
-            />
-          ) : null}
+          <MapStaffStatusOverlay
+            status={trip.status}
+            requestLabel={trip.request_number || trip.request_code}
+          />
         </>
       }
     >
@@ -403,219 +208,22 @@ export const ActiveRideScreen = ({ onNavigateToRequest }) => {
         <View style={styles.pendingCard}>
           <Text style={styles.pendingTitle}>Waiting for coordinator</Text>
           <Text style={styles.pendingDesc}>
-            Your request was sent to the Logistics Coordinator and Movement Officer. You will get an alert when a fleet car or Uber/taxi is assigned.
+            Your request was sent to the Logistics Coordinator and Movement Officer. You will get an alert when a fleet vehicle and driver are assigned.
           </Text>
         </View>
       )}
 
-      {/* ============================================================== */}
-      {/* SPECIAL WORKFLOW: UBER / RIDE EXTERNAL TRANSPORT FOR STAFF     */}
-      {/* ============================================================== */}
-      {isExternalAuthorized && (
-        <View style={styles.uberCard}>
-          <View style={styles.uberHeader}>
-            <Ionicons name="car" size={28} color={colors.amber} style={styles.uberIcon} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.uberTitle}>{t('uberAuthorizedBadge')}</Text>
-              <Text style={styles.uberProvider}>{trip.external_provider || 'Uber / RIDE Transportation'}</Text>
-            </View>
-          </View>
-
-          {/* Incoming Coordinator-Dispatched Taxi Card */}
-          {trip.external_driver_name ? (
-            <View style={styles.dispatchedTaxiCard}>
-              <View style={styles.dispatchedHeader}>
-                <View style={styles.dispatchedTitleRow}>
-                  <Ionicons name="car-sport" size={18} color={colors.amber} />
-                  <Text style={styles.dispatchedTitle}>TAXI DISPATCHED BY COORDINATOR</Text>
-                </View>
-                <View style={styles.providerBadge}>
-                  <Text style={styles.providerBadgeText}>{trip.external_provider || 'RIDE 8294'}</Text>
-                </View>
-              </View>
-              <View style={styles.dispatchedDetailsGrid}>
-                <View style={styles.dispatchedCol}>
-                  <Text style={styles.dispatchedLabel}>DRIVER NAME</Text>
-                  <Text style={styles.dispatchedVal}>{trip.external_driver_name}</Text>
-                </View>
-                <View style={styles.dispatchedCol}>
-                  <Text style={styles.dispatchedLabel}>TAXI PLATE & MODEL</Text>
-                  <Text style={styles.dispatchedVal}>
-                    {trip.external_vehicle_plate || 'Taxi Plate'} • {trip.external_vehicle_model || 'Sedan'}
-                  </Text>
-                </View>
-              </View>
-              {trip.external_driver_phone ? (
-                <TouchableOpacity
-                  style={styles.directCallTaxiBtn}
-                  onPress={() => Linking.openURL(`tel:${trip.external_driver_phone}`)}
-                >
-                  <View style={styles.btnIconRow}>
-                    <Ionicons name="call" size={18} color="#000" />
-                    <Text style={styles.directCallTaxiBtnText}>
-                      Call Taxi Driver: {trip.external_driver_phone}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              ) : null}
-              {trip.external_booking_ref ? (
-                <Text style={styles.bookingRefText}>Booking Ref: {trip.external_booking_ref}</Text>
-              ) : null}
-            </View>
-          ) : (
-            <>
-              <Text style={styles.uberNotice}>
-                {t('uberAuthorizedNotice')}
-              </Text>
-              {/* Quick Contact Buttons */}
-              <View style={styles.quickHailRow}>
-                <TouchableOpacity style={styles.hailBtn} onPress={handleCallRideHotline}>
-                  <View style={styles.btnIconRow}>
-                    <Ionicons name="call" size={16} color="#fff" />
-                    <Text style={styles.hailBtnText}>{t('callRide8294')}</Text>
-                  </View>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.hailAppBtn} onPress={handleOpenTaxiApp}>
-                  <View style={styles.btnIconRow}>
-                    <Ionicons name="phone-portrait-outline" size={16} color={colors.ink} />
-                    <Text style={styles.hailAppBtnText}>{t('callUberRide')}</Text>
-                  </View>
-                </TouchableOpacity>
-              </View>
-            </>
-          )}
-
-          {/* STEP 1: START RIDE BUTTON */}
-          <View style={styles.startRideSection}>
-            <Text style={styles.stepInstruction}>
-              When your taxi arrives and you board, press Start Ride to record departure time and location:
-            </Text>
-            <TouchableOpacity
-              style={styles.startRideBtn}
-              onPress={handleStartExternalRide}
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? (
-                <ActivityIndicator color="#000" />
-              ) : (
-                <View style={styles.btnIconRow}>
-                  <Ionicons name="play" size={18} color="#000" />
-                  <Text style={styles.startRideBtnText}>{t('startExternalRideBtn')}</Text>
-                </View>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
-
-      {/* STEP 2: RIDE IN TRANSIT (IN_TRANSIT) */}
-      {isExternalInTransit && (
-        <View style={styles.inTransitCard}>
-          <View style={styles.inTransitHeader}>
-            <View style={styles.livePulse} />
-            <Text style={styles.inTransitTitle}>
-              {trip.external_provider || 'Uber / RIDE'} IN PROGRESS
-            </Text>
-            <Text style={styles.timerText}>{formatTimer(elapsedSeconds)}</Text>
-          </View>
-
-          <Text style={styles.inTransitSubtitle}>
-            Trip started at {new Date(trip.external_start_time || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
-            {externalCounter.isTracking
-              ? ` Live distance: ${externalCounter.gpsKm.toFixed(2)} km`
-              : ' GPS distance counter active.'}
+      {awaitingFleet && trip.status !== 'PENDING' && (
+        <View style={styles.pendingCard}>
+          <Text style={styles.pendingTitle}>Fleet assignment in progress</Text>
+          <Text style={styles.pendingDesc}>
+            Coordinators are matching your trip to an available driver and vehicle. You will be notified when they are on the way.
           </Text>
-
-          {!showFareInput ? (
-            <TouchableOpacity
-              style={styles.endRideBtn}
-              onPress={handleEndExternalRide}
-            >
-              <View style={styles.btnIconRow}>
-                <Ionicons name="stop" size={18} color="#fff" />
-                <Text style={styles.endRideBtnText}>{t('endExternalRideBtn')}</Text>
-              </View>
-            </TouchableOpacity>
-          ) : (
-            /* STEP 3: ARBITRATION / FARE INPUT */
-            <View style={styles.fareInputBox}>
-              <Text style={styles.farePromptHeading}>{t('enterFarePrompt')}</Text>
-
-              <View style={styles.distanceBadge}>
-                <Text style={styles.distanceBadgeLabel}>{t('distanceCalculatedLabel')}:</Text>
-                <Text style={styles.distanceBadgeValue}>{computedDistance} km</Text>
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>{t('fareAmountLabel')} (ETB) *</Text>
-                <TextInput
-                  style={styles.textInput}
-                  placeholder="e.g. 450"
-                  placeholderTextColor={colors.textMuted}
-                  keyboardType="numeric"
-                  value={fareAmount}
-                  onChangeText={setFareAmount}
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>{t('receiptNotesLabel')}</Text>
-                <TextInput
-                  style={styles.textInput}
-                  placeholder="e.g. RIDE App receipt #8921"
-                  placeholderTextColor={colors.textMuted}
-                  value={receiptNotes}
-                  onChangeText={setReceiptNotes}
-                />
-              </View>
-
-              <TouchableOpacity
-                style={styles.submitExpenseBtn}
-                onPress={handleSubmitExternalExpense}
-                disabled={isSubmitting}
-              >
-                {isSubmitting ? (
-                  <ActivityIndicator color="#000" />
-                ) : (
-                  <Text style={styles.submitExpenseBtnText}>✓ {t('submitExternalRideBtn')}</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          )}
         </View>
       )}
-
-      {/* COMPLETED EXTERNAL RIDE SUMMARY */}
-      {isExternalCompleted && (
-        <View style={styles.completedCard}>
-          <View style={styles.completedHeader}>
-            <Text style={styles.completedIcon}>✓</Text>
-            <View>
-              <Text style={styles.completedTitle}>External Ride Completed</Text>
-              <Text style={styles.completedSubtitle}>{trip.external_provider || 'Uber / RIDE'}</Text>
-            </View>
-          </View>
-          <View style={styles.completedGrid}>
-            <View style={styles.completedCol}>
-              <Text style={styles.colLabel}>Distance</Text>
-              <Text style={styles.colValue}>{trip.external_distance_km ? `${trip.external_distance_km} km` : '5.8 km'}</Text>
-            </View>
-            <View style={styles.completedCol}>
-              <Text style={styles.colLabel}>Fare Paid</Text>
-              <Text style={styles.colValueFare}>{trip.external_cost || 450} {trip.external_currency || 'ETB'}</Text>
-            </View>
-          </View>
-          {trip.external_receipt_notes ? (
-            <Text style={styles.receiptNoteText}>Note: {trip.external_receipt_notes}</Text>
-          ) : null}
-        </View>
-      )}
-
-
-      {/* Internal fleet: progress stepper is on the map (MapStaffStatusOverlay). */}
 
       {/* Internal Fleet Driver Card */}
-      {trip.assigned_driver_name && !isExternalAuthorized && (
+      {trip.assigned_driver_name && (
         <View style={styles.comingCard}>
           <View style={styles.comingBanner}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>

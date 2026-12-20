@@ -22,22 +22,6 @@ export const assignVehicle = createAsyncThunk('dispatch/assignVehicle', async ({
   return res.data;
 });
 
-export const assignExternal = createAsyncThunk('dispatch/assignExternal', async (externalData) => {
-  const res = await apiRequest('/dispatch/external', {
-    method: 'POST',
-    body: externalData
-  });
-  return res.data;
-});
-
-export const authorizeExternal = createAsyncThunk('dispatch/authorizeExternal', async (params) => {
-  const res = await apiRequest('/dispatch/authorize-external', {
-    method: 'POST',
-    body: params
-  });
-  return res.data;
-});
-
 export const reassignTrip = createAsyncThunk('dispatch/reassignTrip', async ({ request_id, vehicle_id, driver_id, reason }) => {
   const res = await apiRequest('/dispatch/reassign', {
     method: 'POST',
@@ -183,27 +167,6 @@ const dispatchSlice = createSlice({
           state.requests[index].assignment = action.payload;
         }
         state.recommendations = null;
-      })
-      .addCase(assignExternal.fulfilled, (state, action) => {
-        const extReqId = action.payload.request_id;
-        const index = state.requests.findIndex(r => r.id === extReqId);
-        if (index !== -1) {
-          state.requests[index].status = 'COMPLETED';
-          state.requests[index].external_transport = action.payload;
-          state.requests[index].external_authorized = true;
-        }
-      })
-      .addCase(authorizeExternal.fulfilled, (state, action) => {
-        const updated = action.payload;
-        const id = updated?.id;
-        if (!id) return;
-        const index = state.requests.findIndex((r) => r.id === id);
-        if (index !== -1) {
-          state.requests[index] = { ...state.requests[index], ...updated };
-        }
-        if (state.selectedRequest?.id === id) {
-          state.selectedRequest = { ...state.selectedRequest, ...updated };
-        }
       })
       .addCase(reassignTrip.fulfilled, (state, action) => {
         const reqId = action.payload.request_id || action.payload.id;

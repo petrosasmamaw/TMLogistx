@@ -37,7 +37,7 @@ export const StaffHomeScreen = ({ openProfileSignal = 0 }) => {
       const snap = {
         status: trip.status,
         driver: trip.assigned_driver_name,
-        plate: trip.external_vehicle_plate,
+        plate: trip.assigned_vehicle_plate,
       };
       if (prev) {
         if (prev.status === 'PENDING' && trip.status === 'ASSIGNED' && trip.assigned_driver_name) {
@@ -66,12 +66,6 @@ export const StaffHomeScreen = ({ openProfileSignal = 0 }) => {
         }
         if (prev.status !== 'COMPLETED' && trip.status === 'COMPLETED') {
           void notifyOnce(`completed-${trip.id}`, 'Trip completed', 'Your movement has been marked complete.');
-        }
-        if (trip.status === 'EXTERNAL_AUTHORIZED' && prev.status !== 'EXTERNAL_AUTHORIZED') {
-          Alert.alert(
-            'Taxi / Uber arranged',
-            `Coordinator sent ${trip.external_vehicle_plate || 'a taxi'} (${trip.external_driver_name || 'driver'}). Open Active Ride to start when you board.`
-          );
         }
       }
       tripSnapshotRef.current[trip.id] = snap;

@@ -93,7 +93,7 @@ export default function MasterView() {
     rides: { title: 'Trips', subtitle: 'All movement requests in your project scope.' },
     fleet: {
       title: 'Fleet (view only)',
-      subtitle: 'Read-only vehicle list. Register vehicles and drivers under Logistics Coordinator.'
+      subtitle: 'Read-only vehicle list. New vehicles are registered in Movement Center; Logistics Coordinator updates shifts and status.'
     },
     'personal-fuel': { title: 'Personal fuel', subtitle: 'Staff personal-use fuel recoveries.' }
   };

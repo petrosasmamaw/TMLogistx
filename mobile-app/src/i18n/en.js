@@ -63,7 +63,7 @@ export const en = {
   status_ASSIGNED: "Driver Assigned",
   status_ACCEPTED: "Driver Accepted",
   status_REJECTED: "Driver Rejected",
-  status_EXTERNAL_AUTHORIZED: "Uber / RIDE Authorized",
+  status_EXTERNAL_AUTHORIZED: "Awaiting fleet assignment",
   status_HEADING_TO_PICKUP: "En Route to Pickup",
   status_ARRIVED: "Driver Arrived at Pickup",
   status_PASSENGER_PICKED_UP: "Passenger Onboard",

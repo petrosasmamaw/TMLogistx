@@ -28,6 +28,14 @@ server.listen(config.port, () => {
     `🔒 CORS web origins: ${config.corsOrigins.length ? config.corsOrigins.join(', ') : '(none — set CORS_ORIGIN)'}`
   );
   console.log(`📱 CORS no-Origin (mobile app): ${config.corsAllowNoOrigin ? 'allowed' : 'blocked'}`);
+  const mapboxOk = String(config.mapboxAccessToken || '').trim().startsWith('pk.');
+  if (!mapboxOk) {
+    console.warn(
+      '⚠️  MAPBOX_ACCESS_TOKEN missing or not a pk. token — web maps use OSM fallback and driving routes will fail. Set MAPBOX_ACCESS_TOKEN on Render (same pk. as mobile).'
+    );
+  } else {
+    console.log('🗺️  Mapbox: configured (tiles + driving routes)');
+  }
   console.log(`⚡ WebSocket Server attached on port ${config.port}`);
   console.log('====================================================');
 });

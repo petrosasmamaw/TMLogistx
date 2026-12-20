@@ -236,6 +236,90 @@
   @apply px-5 py-5 pb-28 lg:px-9 lg:py-7 lg:pb-7 max-w-portal mx-auto w-full;
 }
 
+/* Form controls — always readable on white fields (overrides stray text-white classes) */
+.portal-field {
+  @apply w-full p-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400;
+}
+
+.portal-field-sm {
+  @apply portal-field p-2 text-xs;
+}
+
+.portal-table-title {
+  @apply flex items-center justify-between gap-3 mb-3 text-sm font-bold text-ink;
+}
+
+.portal-surface-table {
+  @apply rounded-2xl border border-line bg-white overflow-hidden;
+}
+
+.portal-surface-table table {
+  @apply w-full text-left text-xs;
+}
+
+.portal-surface-table thead th {
+  @apply p-3.5 text-[11px] font-semibold uppercase tracking-wide text-slate-600 bg-slate-50 border-b border-line;
+}
+
+.portal-surface-table tbody td {
+  @apply p-3.5 text-slate-800 align-top;
+}
+
+.portal-surface-table tbody tr {
+  @apply border-b border-line last:border-b-0 hover:bg-slate-50;
+}
+
+.portal-chip {
+  @apply inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase border;
+}
+
+.portal-action-sm {
+  @apply inline-flex items-center justify-center px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors;
+}
+
+.portal-action-sm--amber {
+  @apply bg-amber-600 text-white hover:bg-amber-700;
+}
+
+.portal-action-sm--emerald {
+  @apply bg-emerald-600 text-white hover:bg-emerald-700;
+}
+
+.portal-action-sm--neutral {
+  @apply bg-white text-slate-800 border border-slate-300 hover:bg-slate-50;
+}
+
+.portal-mode-switch {
+  @apply flex w-full max-w-lg gap-2;
+}
+
+.portal-mode-switch__btn {
+  @apply flex-1 min-h-[48px] rounded-xl border-2 border-slate-300 bg-white text-sm font-bold text-slate-800 transition-all shadow-sm hover:border-slate-400 disabled:opacity-50;
+}
+
+.portal-mode-switch__btn--staff-active {
+  @apply border-brand-600 bg-brand-600 text-white shadow-md ring-2 ring-brand-200 hover:border-brand-700 hover:bg-brand-700;
+}
+
+.portal-mode-switch__btn--driver-active {
+  @apply border-emerald-600 bg-emerald-600 text-white shadow-md ring-2 ring-emerald-200 hover:border-emerald-700 hover:bg-emerald-700;
+}
+
+.app-portal select,
+.app-portal input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='button']):not([type='submit']),
+.app-portal textarea,
+.portal-modal-backdrop select,
+.portal-modal-backdrop input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='button']):not([type='submit']),
+.portal-modal-backdrop textarea {
+  color: #0f172a;
+}
+
+.app-portal select option,
+.portal-modal-backdrop select option {
+  color: #0f172a;
+  background-color: #ffffff;
+}
+
 .portal-page {
   @apply space-y-6 w-full;
 }
@@ -300,6 +384,24 @@
 
 .sidebar-nav-active-bar {
   box-shadow: inset 3px 0 0 0 #0b7a5a;
+}
+
+.portal-sidebar {
+  box-shadow: 1px 0 0 rgba(15, 23, 42, 0.04);
+}
+
+.portal-sidebar-nav {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+.portal-sidebar-nav::-webkit-scrollbar {
+  width: 5px;
+}
+
+.portal-sidebar-nav::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
 }
 
 .notification-banner {

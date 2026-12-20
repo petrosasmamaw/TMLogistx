@@ -55,7 +55,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    zIndex: 900,
+    zIndex: 1000,
     backgroundColor: 'transparent',
   },
   brandPill: {

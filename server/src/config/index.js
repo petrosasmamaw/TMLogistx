@@ -48,7 +48,11 @@ export const config = {
   jwtSecret: process.env.JWT_SECRET || 'tmlogistx_demo_secret_key_change_in_production_2026',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   googleMapsApiKey: process.env.GOOGLE_MAPS_API_KEY || '',
-  mapboxAccessToken: process.env.MAPBOX_ACCESS_TOKEN || '',
+  mapboxAccessToken:
+    process.env.MAPBOX_ACCESS_TOKEN ||
+    process.env.VITE_MAPBOX_ACCESS_TOKEN ||
+    process.env.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN ||
+    '',
   /** @deprecated use MAPBOX_ACCESS_TOKEN */
   geoapifyApiKey: process.env.GEOAPIFY_API_KEY || '',
   /** Comma-separated in CORS_ORIGIN — set your Render web URL when you deploy */

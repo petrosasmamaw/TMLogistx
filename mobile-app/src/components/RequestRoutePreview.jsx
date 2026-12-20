@@ -8,7 +8,15 @@ import { getDestinationMarkerIconUri, getStaffMarkerIconUri } from '../utils/map
 import { mapboxDrivingRoute } from '../utils/mapbox';
 
 /** Start → end driving route preview on the request form */
-export default function RequestRoutePreview({ pickupLat, pickupLng, destLat, destLng, compact = false }) {
+export default function RequestRoutePreview({
+  pickupLat,
+  pickupLng,
+  destLat,
+  destLng,
+  compact = false,
+  onDrivingDistanceKm,
+  pickupLocationSource = 'gps',
+}) {
   const mapHostId = useId().replace(/:/g, '');
   const [planRouteCoords, setPlanRouteCoords] = useState([]);
   const [distanceKm, setDistanceKm] = useState(null);
@@ -28,14 +36,16 @@ export default function RequestRoutePreview({ pickupLat, pickupLng, destLat, des
     (async () => {
       const res = await mapboxDrivingRoute(pickupLat, pickupLng, destLat, destLng);
       if (cancelled) return;
+      const km = res?.distanceKm ?? null;
       setPlanRouteCoords(res?.coordinates || []);
-      setDistanceKm(res?.distanceKm || null);
+      setDistanceKm(km);
+      onDrivingDistanceKm?.(km);
       setRouteLoading(false);
     })();
     return () => {
       cancelled = true;
     };
-  }, [ready, pickupLat, pickupLng, destLat, destLng]);
+  }, [ready, pickupLat, pickupLng, destLat, destLng, onDrivingDistanceKm]);
 
   const centerLat = (pickupLat + destLat) / 2;
   const centerLng = (pickupLng + destLng) / 2;
@@ -55,8 +65,20 @@ export default function RequestRoutePreview({ pickupLat, pickupLng, destLat, des
         planRouteCoords,
         destIconUrl,
         staffIconUrl,
+        pickupLocationSource,
       }),
-    [centerLat, centerLng, pickupLat, pickupLng, destLat, destLng, planRouteCoords, destIconUrl, staffIconUrl]
+    [
+      centerLat,
+      centerLng,
+      pickupLat,
+      pickupLng,
+      destLat,
+      destLng,
+      planRouteCoords,
+      destIconUrl,
+      staffIconUrl,
+      pickupLocationSource,
+    ]
   );
 
   useEffect(() => {
@@ -87,7 +109,7 @@ export default function RequestRoutePreview({ pickupLat, pickupLng, destLat, des
   if (compact) {
     return (
       <View style={styles.compactRow}>
-        <Text style={styles.compactLabel}>Route distance (straight-line fallback)</Text>
+        <Text style={styles.compactLabel}>Driving distance (fastest route)</Text>
         <Text style={styles.compactVal}>
           {distanceKm != null ? `${distanceKm} km` : routeLoading ? '…' : '—'}
         </Text>

@@ -192,7 +192,7 @@ export async function getRecommendations(req, res, next) {
         lng: request.destination_lng
       },
       eligibleCount,
-      suggest_external_transport: eligibleCount === 0,
+      suggest_external_transport: false,
       recommendations: rankedVehicles
     });
   } catch (err) {

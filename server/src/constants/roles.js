@@ -17,10 +17,17 @@ export function roleInList(role, allowed = []) {
 /** Dispatch console: staff movement requests, assign fleet or Uber */
 export const DISPATCH_ROLES = [MOVEMENT_CENTER, MOVEMENT_OFFICER_LEGACY, 'MASTER_PERSON', 'SYSTEM_ADMIN'];
 
-/** Fleet inventory, drivers, schedules, expenses (Logistics Coordinator — not Movement Center) */
+/** Update fleet roster shifts/status, drivers, schedules, expenses (not vehicle registration) */
 export const FLEET_MANAGEMENT_ROLES = [
   LOGISTICS_COORDINATOR,
   'MASTER_PERSON',
+  'SYSTEM_ADMIN'
+];
+
+/** Register new vehicles — Movement Center only (plus system admin) */
+export const VEHICLE_REGISTER_ROLES = [
+  MOVEMENT_CENTER,
+  MOVEMENT_OFFICER_LEGACY,
   'SYSTEM_ADMIN'
 ];
 

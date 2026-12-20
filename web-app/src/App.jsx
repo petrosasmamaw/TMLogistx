@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { bootstrapSession } from './store/slices/authSlice.js';
 import { PortalNavProvider } from './context/PortalNavContext.jsx';
+import { SidebarProvider } from './context/SidebarContext.jsx';
 import PortalShell from './components/layout/PortalShell.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import ResetPasswordPage from './pages/ResetPasswordPage.jsx';
@@ -76,8 +77,10 @@ export default function App() {
   };
 
   return (
-    <PortalNavProvider role={role} sessionKey={user?.id}>
-      <PortalShell>{renderRoleView()}</PortalShell>
-    </PortalNavProvider>
+    <SidebarProvider>
+      <PortalNavProvider role={role} sessionKey={user?.id}>
+        <PortalShell>{renderRoleView()}</PortalShell>
+      </PortalNavProvider>
+    </SidebarProvider>
   );
 }

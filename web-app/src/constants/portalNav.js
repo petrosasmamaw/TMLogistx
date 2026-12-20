@@ -36,7 +36,7 @@ export function isMobileAppRole(role) {
 
 const ADMIN_NAV = [
   { id: 'rides', label: 'Trips', icon: Car },
-  { id: 'projects', label: 'Projects & Masters', icon: FolderKanban },
+  { id: 'projects', label: 'Projects & Directors', icon: FolderKanban },
   { id: 'personal-fuel', label: 'Personal Fuel', icon: DollarSign },
   { id: 'policies', label: 'Fleet Policies', icon: FileText },
   { id: 'users', label: 'All Workers', icon: Users },
@@ -53,10 +53,12 @@ const LOGISTICS_COORDINATOR_NAV = [
   { id: 'expenses', label: 'Expenses', icon: DollarSign }
 ];
 
-/** Role 4 — dispatch & monitoring only (no fleet registration). */
+/** Role 4 — dispatch, staff/driver registration, live map. */
 const MOVEMENT_CENTER_NAV = [
+  { id: 'map', label: 'Live map', icon: Car },
   { id: 'dispatch', label: 'Dispatch', icon: Compass },
-  { id: 'map', label: 'Live map', icon: Car }
+  { id: 'workers', label: 'Staff & drivers', icon: Users },
+  { id: 'vehicles', label: 'Vehicles', icon: Truck }
 ];
 
 export const PORTAL_NAV_BY_ROLE = {
@@ -81,5 +83,6 @@ export function getPortalNavItems(role) {
 }
 
 export function getDefaultPortalSection(role) {
+  if (role === MOVEMENT_CENTER || role === MOVEMENT_OFFICER_LEGACY) return 'dispatch';
   return getPortalNavItems(role)[0]?.id || 'overview';
 }

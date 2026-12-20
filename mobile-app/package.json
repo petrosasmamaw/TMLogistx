@@ -8,6 +8,8 @@
     "dev": "node scripts/start-expo.mjs",
     "dev:tunnel": "node scripts/start-expo.mjs --tunnel",
     "dev:web": "node scripts/free-metro-port.mjs && expo start --web --clear --port 8081",
+    "phone:preview": "node scripts/phone-preview.cjs --slot=1",
+    "phone:preview:2": "node scripts/phone-preview.cjs --slot=2",
     "reload": "node scripts/reload-web.mjs",
     "android": "expo start --android --lan",
     "ios": "expo start --ios --lan",

@@ -63,7 +63,7 @@ export const am = {
   status_ASSIGNED: "አሽከርካሪ ተመድቧል",
   status_ACCEPTED: "አሽከርካሪው ተቀብሎታል",
   status_REJECTED: "አሽከርካሪው አልተቀበለውም",
-  status_EXTERNAL_AUTHORIZED: "ኡበር / ራይድ ተፈቅዷል",
+  status_EXTERNAL_AUTHORIZED: "የመርጃ መድረሻ በመጠበቅ ላይ",
   status_HEADING_TO_PICKUP: "አሽከርካሪው ወደ መነሻ ቦታ እየመጣ ነው",
   status_ARRIVED: "አሽከርካሪው መነሻ ቦታ ደርሷል",
   status_PASSENGER_PICKED_UP: "ተሳፋሪ ተሳፍሯል",

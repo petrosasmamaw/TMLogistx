@@ -18,10 +18,10 @@ export default function PortalShell({ children }) {
     permission !== 'unsupported';
 
   return (
-    <div className="min-h-screen bg-page text-ink flex font-sans">
+    <div className="h-screen max-h-[100dvh] bg-page text-ink flex font-sans overflow-hidden">
       <Sidebar />
 
-      <div className="flex-1 flex flex-col min-w-0 min-h-screen">
+      <div className="flex-1 flex flex-col min-w-0 h-full min-h-0 overflow-hidden">
         <MobileHeader role={role} user={user} onLogout={handleLogout} />
 
         {showNotifBanner && (
@@ -49,9 +49,11 @@ export default function PortalShell({ children }) {
           </div>
         )}
 
-        <main className="flex-1 app-portal portal-main overflow-x-hidden overflow-y-auto">{children}</main>
+        <main className="flex-1 min-h-0 app-portal portal-main overflow-x-hidden overflow-y-auto overscroll-contain">
+          {children}
+        </main>
 
-        <footer className="py-2.5 px-5 lg:px-9 text-xs text-mute shrink-0 text-center lg:text-left mt-8 lg:mt-0 border-t-0 lg:border-0 bg-transparent">
+        <footer className="hidden lg:block py-2.5 px-9 text-xs text-mute shrink-0 text-left border-t border-line/60 bg-page">
           TMLogistx · Staff Movement & Fleet Management
         </footer>
 

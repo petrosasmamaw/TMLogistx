@@ -6,35 +6,35 @@ export const PORTAL_CAPABILITIES = {
   SYSTEM_ADMIN: {
     registerVehicle: false,
     registerDriver: false,
-    registerStaff: true,
+    registerStaff: false,
     dispatchTrips: false,
     recordExpense: false
   },
   MASTER_PERSON: {
     registerVehicle: false,
     registerDriver: false,
-    registerStaff: true,
+    registerStaff: false,
     dispatchTrips: false,
     recordExpense: false
   },
   LOGISTICS_COORDINATOR: {
-    registerVehicle: true,
-    registerDriver: true,
+    registerVehicle: false,
+    registerDriver: false,
     registerStaff: false,
     dispatchTrips: false,
     recordExpense: true
   },
   MOVEMENT_CENTER: {
-    registerVehicle: false,
-    registerDriver: false,
-    registerStaff: false,
+    registerVehicle: true,
+    registerDriver: true,
+    registerStaff: true,
     dispatchTrips: true,
     recordExpense: false
   },
   MOVEMENT_OFFICER: {
-    registerVehicle: false,
-    registerDriver: false,
-    registerStaff: false,
+    registerVehicle: true,
+    registerDriver: true,
+    registerStaff: true,
     dispatchTrips: true,
     recordExpense: false
   }

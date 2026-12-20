@@ -144,23 +144,37 @@ export async function createUser(req, res, next) {
       return res.status(dupErr.status || 400).json({ success: false, error: dupErr.message });
     }
 
+    const isStaffOrDriver = ['STAFF', 'DRIVER'].includes(roleToSave);
+    const isMovementCenter = [MOVEMENT_CENTER, MOVEMENT_OFFICER_LEGACY].includes(req.user.role);
+
+    if (isStaffOrDriver && !isMovementCenter) {
+      return res.status(403).json({
+        success: false,
+        error: 'Only Movement Center can create staff and driver accounts'
+      });
+    }
+
+    if (isStaffOrDriver && isMovementCenter) {
+      const scopeId = getRequesterProjectId(req.user, store);
+      const targetProject = project_id || scopeId;
+      if (!targetProject || (scopeId && targetProject !== scopeId)) {
+        return res.status(403).json({
+          success: false,
+          error: 'You can only create staff and drivers for your assigned project'
+        });
+      }
+    }
+
     // Role creation validation
     if (req.user.role === 'MASTER_PERSON') {
-      const allowedRolesForMaster = [
-        'LOGISTICS_COORDINATOR',
-        MOVEMENT_CENTER,
-        MOVEMENT_OFFICER_LEGACY,
-        'STAFF',
-        'DRIVER'
-      ];
+      const allowedRolesForMaster = ['LOGISTICS_COORDINATOR', MOVEMENT_CENTER, MOVEMENT_OFFICER_LEGACY];
       if (!allowedRolesForMaster.includes(role) && !allowedRolesForMaster.includes(roleToSave)) {
         return res.status(403).json({
           success: false,
-          error: `Forbidden: Master Person cannot create users with role '${role}'. Allowed: Logistics Coordinator, Movement Center, Staff, Driver`
+          error: `Forbidden: Country Director cannot create users with role '${role}'. Allowed: Logistics Coordinator, Movement Center`
         });
       }
 
-      // Must be within Master Person's authorized project scope
       const assignedIds = store.master_person_projects
         ?.filter(m => m.user_id === req.user.userId)
         .map(m => m.project_id) || [];
@@ -172,24 +186,17 @@ export async function createUser(req, res, next) {
           error: `Forbidden: You cannot assign users to project '${project_id}' outside your authorized scope`
         });
       }
-
     } else if (req.user.role === 'LOGISTICS_COORDINATOR') {
-      if (roleToSave !== 'DRIVER') {
-        return res.status(403).json({
-          success: false,
-          error:
-            'Logistics coordinators can register driver mobile accounts only. Staff accounts are created by your Master Person.'
-        });
-      }
-      const scopeId = getRequesterProjectId(req.user, store);
-      const targetProject = project_id || scopeId;
-      if (!targetProject || targetProject !== scopeId) {
-        return res.status(403).json({
-          success: false,
-          error: 'You can only create drivers for your assigned project'
-        });
-      }
-    } else if (req.user.role !== 'SYSTEM_ADMIN') {
+      return res.status(403).json({
+        success: false,
+        error: 'Logistics coordinators cannot create user accounts. Register staff and drivers in Movement Center.'
+      });
+    } else if (isMovementCenter && !isStaffOrDriver) {
+      return res.status(403).json({
+        success: false,
+        error: 'Movement Center can only create staff and driver mobile accounts'
+      });
+    } else if (req.user.role !== 'SYSTEM_ADMIN' && !isMovementCenter) {
       return res.status(403).json({ success: false, error: 'Forbidden: Insufficient permissions to create users' });
     }
 
@@ -312,10 +319,28 @@ export async function updateUser(req, res, next) {
         });
       }
 
+      if (['STAFF', 'DRIVER'].includes(user.role)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Staff and driver accounts are managed by Movement Center'
+        });
+      }
+
       if (role && ['SYSTEM_ADMIN', 'MASTER_PERSON'].includes(role)) {
         return res.status(403).json({ success: false, error: `Forbidden: Cannot set role to '${role}'` });
       }
-    } else if (['LOGISTICS_COORDINATOR', MOVEMENT_CENTER, MOVEMENT_OFFICER_LEGACY].includes(req.user.role)) {
+      if (role && ['STAFF', 'DRIVER'].includes(role)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Only Movement Center can manage staff and driver accounts'
+        });
+      }
+    } else if (req.user.role === 'LOGISTICS_COORDINATOR') {
+      return res.status(403).json({
+        success: false,
+        error: 'Logistics coordinators cannot edit user accounts'
+      });
+    } else if (['MOVEMENT_CENTER', MOVEMENT_OFFICER_LEGACY].includes(req.user.role)) {
       const scopeId = getRequesterProjectId(req.user, store);
       if (!userBelongsToProject(store, user, scopeId)) {
         return res.status(403).json({ success: false, error: 'You can only edit workers in your project' });

@@ -4,7 +4,7 @@ export const POLICY_ROLE_TARGETS = [
   { role: 'STAFF', label: 'Staff' },
   { role: 'LOGISTICS_COORDINATOR', label: 'Logistics coordinator' },
   { role: 'MOVEMENT_CENTER', label: 'Movement center' },
-  { role: 'MASTER_PERSON', label: 'Master person' }
+  { role: 'MASTER_PERSON', label: 'Country Director' }
 ];
 
 export const POLICY_ROLE_LABELS = Object.fromEntries(

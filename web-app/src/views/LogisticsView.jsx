@@ -7,7 +7,6 @@ import {
   fetchSchedules,
   fetchExpenses,
   fetchExpenseSummary,
-  createVehicle,
   updateVehicle,
   fetchAccidents,
   updateAccident,
@@ -23,7 +22,6 @@ import {
   Users,
   Calendar,
   DollarSign,
-  Plus,
   Wrench,
   Shield,
   CheckCircle,
@@ -47,20 +45,40 @@ import {
   normalizeDriverShiftType
 } from '../constants/driverShifts.js';
 import { logisticsHeaderActionForSection } from '../constants/portalPermissions.js';
-import FleetWorkersPanel from '../components/logistics/FleetWorkersPanel.jsx';
-
 const LOGISTICS_SECTION_META = {
   map: { title: 'Live map', subtitle: 'Real-time fleet GPS and telemetry.', icon: Car },
-  rides: { title: 'Trips', subtitle: 'All movement requests for your project (same view as master person).', icon: Car },
-  vehicles: { title: 'Fleet inventory', subtitle: 'Register cars — day, night, or weekend shift.', icon: Truck },
-  accidents: { title: 'Accidents & safety', subtitle: 'Incident records and follow-up.', icon: AlertTriangle },
+  rides: { title: 'Trips', subtitle: 'All movement requests for your project (same view as Country Director).', icon: Car },
+  vehicles: {
+    title: 'Fleet inventory',
+    subtitle: 'View and update roster — shifts, status, and driver links. New vehicles are registered in Movement Center.',
+    icon: Truck
+  },
+  accidents: {
+    title: 'Accidents & safety',
+    subtitle: 'Driver-reported incidents, repair workflow, and fleet restore.',
+    icon: AlertTriangle
+  },
   drivers: {
     title: 'Drivers',
-    subtitle: 'Register driver mobile logins and manage shift hours (staff → Master Person).',
+    subtitle: 'Driver roster and shift hours. New driver logins are registered in Movement Center → Staff & drivers.',
     icon: Users
   },
   expenses: { title: 'Expenses', subtitle: 'Fuel and maintenance spend.', icon: DollarSign }
 };
+
+function accidentSeverityClasses(severity) {
+  const s = String(severity || 'MINOR').toUpperCase();
+  if (s === 'CRITICAL' || s === 'SEVERE') return 'bg-rose-100 text-rose-900 border-rose-200';
+  if (s === 'MODERATE') return 'bg-amber-100 text-amber-900 border-amber-200';
+  return 'bg-yellow-100 text-yellow-900 border-yellow-300';
+}
+
+function accidentStatusClasses(status) {
+  const s = String(status || 'REPORTED').toUpperCase();
+  if (s === 'RESOLVED' || s === 'CLOSED') return 'bg-emerald-100 text-emerald-900 border-emerald-200';
+  if (s === 'IN_REPAIR') return 'bg-orange-100 text-orange-900 border-orange-200';
+  return 'bg-rose-100 text-rose-900 border-rose-200';
+}
 
 export default function LogisticsView() {
   const dispatch = useDispatch();
@@ -78,28 +96,12 @@ export default function LogisticsView() {
   const { mapView: projectMapView } = useProjectMapFocus(activeProject);
 
   // Modals
-  const [showVehModal, setShowVehModal] = useState(false);
   const [showExpModal, setShowExpModal] = useState(false);
   const [shiftModalVeh, setShiftModalVeh] = useState(null);
   const [shiftModalDriver, setShiftModalDriver] = useState(null);
   const [driverShiftForm, setDriverShiftForm] = useState({ shift_type: 'NORMAL_DAY' });
   const [statusModalVeh, setStatusModalVeh] = useState(null);
   const [projectModalVeh, setProjectModalVeh] = useState(null);
-
-  // Forms
-  const [vehForm, setVehForm] = useState({
-    plate_number: '',
-    make: 'Toyota',
-    model: 'Hilux Double Cabin',
-    year: 2024,
-    capacity: 5,
-    fuel_type: 'Diesel',
-    odometer_km: 12000,
-    shift_type: 'NORMAL_DAY',
-    shift_start_time: '08:00',
-    shift_end_time: '18:00',
-    is_weekend_eligible: false
-  });
 
   const [expForm, setExpForm] = useState({
     vehicle_id: '',
@@ -150,38 +152,6 @@ export default function LogisticsView() {
       dispatch(fetchDrivers());
     }
   }, [activeTab, dispatch]);
-
-  const handleCreateVeh = async (e) => {
-    e.preventDefault();
-    if (!vehForm.plate_number || !vehForm.make || fleetSaving) return;
-    try {
-      await dispatch(
-        createVehicle({
-          ...vehForm,
-          ...(coordinatorProjectId ? { project_id: coordinatorProjectId } : {})
-        })
-      ).unwrap();
-    } catch (err) {
-      alert(err?.message || 'Could not register vehicle');
-      return;
-    }
-    setShowVehModal(false);
-    setVehForm({
-      plate_number: '',
-      make: 'Toyota',
-      model: 'Hilux Double Cabin',
-      year: 2024,
-      capacity: 5,
-      fuel_type: 'Diesel',
-      odometer_km: 12000,
-      shift_type: 'NORMAL_DAY',
-      shift_start_time: '08:00',
-      shift_end_time: '18:00',
-      is_weekend_eligible: false
-    });
-    dispatch(fetchLiveFleet());
-    dispatch(fetchVehicles());
-  };
 
   const handleRecordExp = async (e) => {
     e.preventDefault();
@@ -268,6 +238,10 @@ export default function LogisticsView() {
   const busyCount = vehicles.filter(v => v.operational_status === 'BUSY').length;
   const maintenanceCount = vehicles.filter(v => v.operational_status === 'MAINTENANCE' || v.operational_status === 'IN_REPAIR').length;
   const accidentCount = vehicles.filter(v => v.operational_status === 'IN_ACCIDENT').length;
+  const openAccidentCount = accidents.filter(
+    (a) => !['RESOLVED', 'CLOSED'].includes(String(a.status || '').toUpperCase())
+  ).length;
+  const resolvedAccidentCount = accidents.length - openAccidentCount;
 
   const openDriverShiftModal = (driver) => {
     setShiftModalDriver(driver);
@@ -302,17 +276,6 @@ export default function LogisticsView() {
         subtitle={sectionMeta.subtitle}
         actions={(() => {
           const headerAction = logisticsHeaderActionForSection(activeTab, role);
-          if (headerAction === 'registerVehicle') {
-            return (
-              <button
-                type="button"
-                onClick={() => setShowVehModal(true)}
-                className="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5"
-              >
-                <Plus className="w-4 h-4" /> Register vehicle
-              </button>
-            );
-          }
           if (headerAction === 'recordExpense') {
             return (
               <button
@@ -342,8 +305,10 @@ export default function LogisticsView() {
         </div>
       )}
       {activeTab === 'accidents' && (
-        <div className="portal-stat-strip max-w-2xl">
-          <AdminStatCard icon={AlertTriangle} label="Incident records" value={accidents.length} tone="rose" />
+        <div className="portal-stat-strip max-w-3xl">
+          <AdminStatCard icon={AlertTriangle} label="All incidents" value={accidents.length} tone="rose" />
+          <AdminStatCard icon={Clock} label="Open" value={openAccidentCount} tone="amber" />
+          <AdminStatCard icon={CheckCircle} label="Resolved" value={resolvedAccidentCount} tone="emerald" />
         </div>
       )}
       {activeTab === 'expenses' && (
@@ -360,20 +325,17 @@ export default function LogisticsView() {
 
       {activeTab === 'rides' && <ProjectTripsPanel projectId={coordinatorProjectId} />}
 
-      {activeTab !== 'rides' && loading && vehicles.length === 0 ? (
+      {['vehicles', 'drivers', 'map'].includes(activeTab) && loading && vehicles.length === 0 ? (
         <TableSkeleton rows={10} cols={6} />
       ) : null}
 
       {/* Tab 1: Live Fleet Map */}
       {activeTab === 'map' && activeTab !== 'rides' && !(loading && vehicles.length === 0) && (
-        <div className="space-y-4">
-          <div className="glass-panel p-4 rounded-2xl flex items-center justify-between">
-            <div className="flex items-center gap-2 text-xs">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 live-pulse inline-block"></span>
-              <span className="font-semibold text-white">Live Vehicle GPS Broadcast Feed</span>
-              <span className="text-slate-500">| Stale location detector active (&gt; 5 mins)</span>
-            </div>
-            <span className="text-xs font-mono text-slate-400">Auto-refresh: 15s</span>
+        <div className="space-y-3">
+          <div className="map-legend-line text-xs">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 live-pulse inline-block" />
+            <span className="font-semibold text-slate-900">Live GPS</span>
+            <span className="text-slate-500">Stale if no update &gt; 5 min · refreshes every 15s</span>
           </div>
 
           <FleetMap
@@ -388,21 +350,16 @@ export default function LogisticsView() {
 
       {/* Tab 2: Vehicles Directory & Dynamic Controls */}
       {activeTab === 'vehicles' && (
-        <div className="glass-panel rounded-2xl overflow-hidden border border-slate-200">
-          <div className="p-4 border-b border-slate-200 flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Car className="w-4 h-4 text-blue-400" /> Project Fleet Roster & Operational Shift Controls
-              </h2>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Dynamic assignment: Change vehicle shifts, update availability (accident/repair), or reassign project on demand.
-              </p>
-            </div>
-            <span className="text-xs text-slate-400">{vehicles.length} Vehicles</span>
+        <div>
+          <div className="portal-table-title">
+            <span>Fleet roster ({vehicles.length})</span>
+            <button type="button" onClick={() => dispatch(fetchVehicles())} className="portal-link text-xs font-semibold">
+              Refresh
+            </button>
           </div>
-          <div className="portal-table-scroll overflow-x-auto">
-            <table className="w-full text-left text-xs min-w-[950px]">
-              <thead className="bg-slate-50 text-slate-400 uppercase font-semibold border-b border-slate-200">
+          <div className="portal-surface-table portal-table-scroll overflow-x-auto">
+            <table className="min-w-[950px]">
+              <thead>
                 <tr>
                   <th className="p-3.5">Plate Number</th>
                   <th className="p-3.5">Make & Model</th>
@@ -414,13 +371,13 @@ export default function LogisticsView() {
                   <th className="p-3.5 text-right">Operational Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60 text-slate-700">
+              <tbody>
                 {vehicles.map(v => {
                   const proj = projects.find(p => p.id === v.project_id);
                   return (
                     <tr key={v.id} className="hover:bg-slate-50">
                       <td className="p-3.5 font-bold text-slate-900 font-mono">{v.plate_number}</td>
-                      <td className="p-3.5 font-semibold text-slate-200">
+                      <td className="p-3.5 font-semibold text-slate-800">
                         {v.make} {v.model} ({v.year})
                         <div className="text-[10px] text-slate-500 font-normal">{v.capacity} seats • {v.fuel_type}</div>
                       </td>
@@ -485,21 +442,21 @@ export default function LogisticsView() {
                           <button
                             onClick={() => openShiftModal(v)}
                             title="Change Operating Shift"
-                            className="px-2 py-1 bg-slate-100 hover:bg-slate-700 text-blue-400 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all border border-slate-300"
+                            className="portal-action-sm portal-action-sm--neutral gap-1"
                           >
                             <Clock className="w-3 h-3" /> Shift
                           </button>
                           <button
                             onClick={() => openStatusModal(v)}
                             title="Update Availability (Accident / Repair / Available)"
-                            className="px-2 py-1 bg-slate-100 hover:bg-slate-700 text-amber-700 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all border border-slate-300"
+                            className="portal-action-sm portal-action-sm--neutral gap-1 text-amber-800"
                           >
                             <Sliders className="w-3 h-3" /> Status
                           </button>
                           <button
                             onClick={() => openProjectModal(v)}
                             title="Reassign to another Project"
-                            className="px-2 py-1 bg-slate-100 hover:bg-slate-700 text-purple-400 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all border border-slate-300"
+                            className="portal-action-sm portal-action-sm--neutral gap-1 text-purple-800"
                           >
                             <FolderKanban className="w-3 h-3" /> Project
                           </button>
@@ -514,140 +471,120 @@ export default function LogisticsView() {
         </div>
       )}
 
-      {/* Tab 3: Accident & Safety Records */}
       {activeTab === 'accidents' && (
-        <div className="space-y-4">
-          <div className="glass-panel p-4 rounded-2xl flex items-center justify-between border border-rose-500/30 bg-rose-950/10">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-rose-400" /> Driver Incident & Fleet Accident Reports
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Driver-reported field accidents with GPS coordinates, damage notes, and vehicle repair lifecycle.
+        <div>
+          <div className="portal-table-title">
+            <span>Incident log</span>
+            <button
+              type="button"
+              onClick={() => dispatch(fetchAccidents())}
+              className="portal-link text-xs font-semibold"
+            >
+              Refresh
+            </button>
+          </div>
+          {accidents.length === 0 ? (
+            <div className="portal-surface-table p-12 text-center text-sm text-slate-600 space-y-2">
+              <CheckCircle className="w-9 h-9 text-emerald-600 mx-auto" />
+              <p className="font-semibold text-slate-900">No accident reports</p>
+              <p className="text-slate-500 text-xs max-w-md mx-auto">
+                Driver-reported incidents will appear here with location, severity, and repair follow-up actions.
               </p>
             </div>
-            <span className="text-xs font-bold text-rose-400 bg-rose-500/20 px-2.5 py-1 rounded-xl border border-rose-500/30">
-              {accidents.length} Incident(s) Logged
-            </span>
-          </div>
-
-          <div className="glass-panel rounded-2xl overflow-hidden border border-slate-200">
-            {accidents.length === 0 ? (
-              <div className="p-12 text-center text-xs text-slate-400 space-y-2">
-                <CheckCircle className="w-8 h-8 text-emerald-600 mx-auto" />
-                <p className="font-semibold text-white">No Accident Reports on Record</p>
-                <p className="text-slate-500">Fleet safety compliance is currently at 100% with zero open incident reports.</p>
-              </div>
-            ) : (
-              <div className="portal-table-scroll overflow-x-auto">
-                <table className="w-full text-left text-xs min-w-[900px]">
-                  <thead className="bg-slate-50 text-slate-400 uppercase font-semibold border-b border-slate-200">
-                    <tr>
-                      <th className="p-3.5">Date & Time</th>
-                      <th className="p-3.5">Vehicle</th>
-                      <th className="p-3.5">Reporting Driver</th>
-                      <th className="p-3.5">Severity</th>
-                      <th className="p-3.5">Location</th>
-                      <th className="p-3.5">Description & Police Report</th>
-                      <th className="p-3.5">Accident Status</th>
-                      <th className="p-3.5 text-right">Lifecycle Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/60 text-slate-700">
-                    {accidents.map(acc => (
-                      <tr key={acc.id} className="hover:bg-slate-50">
-                        <td className="p-3.5 font-mono text-slate-400">
-                          {new Date(acc.created_at || acc.accident_time).toLocaleString()}
-                        </td>
-                        <td className="p-3.5 font-bold text-slate-900 font-mono">{acc.vehicle_plate || acc.vehicle_id}</td>
-                        <td className="p-3.5 text-slate-200">{acc.driver_name || 'Driver'}</td>
-                        <td className="p-3.5">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            acc.severity === 'CRITICAL' || acc.severity === 'SEVERE'
-                              ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
-                              : acc.severity === 'MODERATE'
-                              ? 'bg-amber-500/20 text-amber-700 border border-amber-200'
-                              : 'bg-yellow-500/20 text-yellow-300 border border-yellow-500/30'
-                          }`}>
-                            {acc.severity}
+          ) : (
+            <div className="portal-surface-table portal-table-scroll overflow-x-auto">
+              <table className="min-w-[960px]">
+                <thead>
+                  <tr>
+                    <th>When</th>
+                    <th>Vehicle</th>
+                    <th>Driver</th>
+                    <th>Severity</th>
+                    <th>Location</th>
+                    <th>Details</th>
+                    <th>Status</th>
+                    <th className="text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {accidents.map((acc) => (
+                    <tr key={acc.id}>
+                      <td className="font-mono text-slate-600 whitespace-nowrap">
+                        {new Date(acc.created_at || acc.accident_time).toLocaleString()}
+                      </td>
+                      <td className="font-bold text-slate-900 font-mono">{acc.vehicle_plate || acc.vehicle_id}</td>
+                      <td className="font-medium text-slate-900">{acc.driver_name || 'Driver'}</td>
+                      <td>
+                        <span className={`portal-chip ${accidentSeverityClasses(acc.severity)}`}>
+                          {acc.severity || 'MINOR'}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="flex items-start gap-1.5 max-w-[200px]">
+                          <MapPin className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                          <span className="text-slate-800 leading-snug">
+                            {acc.location_description || `${acc.latitude}, ${acc.longitude}`}
                           </span>
-                        </td>
-                        <td className="p-3.5">
-                          <div className="flex items-center gap-1 text-slate-700">
-                            <MapPin className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                            <span className="truncate max-w-xs">{acc.location_description || `${acc.latitude}, ${acc.longitude}`}</span>
-                          </div>
-                        </td>
-                        <td className="p-3.5">
-                          <p className="max-w-xs truncate text-white">{acc.description}</p>
+                        </div>
+                      </td>
+                      <td className="max-w-[220px]">
+                        <p className="text-slate-900 leading-snug">{acc.description || '—'}</p>
+                        <div className="flex flex-wrap gap-x-2 gap-y-0.5 mt-1 text-[11px] text-slate-600">
                           {acc.police_report_number && (
-                            <span className="text-[10px] text-slate-400 font-mono">Police: #{acc.police_report_number}</span>
+                            <span className="font-mono">Police #{acc.police_report_number}</span>
                           )}
                           {acc.third_party_involved && (
-                            <span className="ml-1 text-[10px] text-amber-700 font-semibold">• Third Party</span>
+                            <span className="font-semibold text-amber-800">Third party</span>
                           )}
-                        </td>
-                        <td className="p-3.5">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            acc.status === 'RESOLVED' || acc.status === 'CLOSED'
-                              ? 'bg-emerald-500/15 text-emerald-600 border border-emerald-500/30'
-                              : acc.status === 'IN_REPAIR'
-                              ? 'bg-orange-500/15 text-orange-400 border border-orange-500/30'
-                              : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
-                          }`}>
-                            {acc.status}
-                          </span>
-                        </td>
-                        <td className="p-3.5 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {acc.status !== 'IN_REPAIR' && acc.status !== 'RESOLVED' && (
-                              <button
-                                onClick={() => handleUpdateAccidentStatus(acc.id, 'IN_REPAIR')}
-                                className="px-2 py-1 bg-orange-600/20 hover:bg-orange-600/30 text-orange-300 rounded text-[10px] font-semibold border border-orange-500/30"
-                              >
-                                Send to Repair
-                              </button>
-                            )}
-                            {acc.status !== 'RESOLVED' && (
-                              <button
-                                onClick={() => handleUpdateAccidentStatus(acc.id, 'RESOLVED')}
-                                className="px-2 py-1 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-800 rounded text-[10px] font-semibold border border-emerald-500/30"
-                              >
-                                Resolve & Restore
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <span className={`portal-chip ${accidentStatusClasses(acc.status)}`}>
+                          {acc.status || 'REPORTED'}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="flex items-center justify-end gap-2 flex-wrap">
+                          {acc.status !== 'IN_REPAIR' && acc.status !== 'RESOLVED' && (
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateAccidentStatus(acc.id, 'IN_REPAIR')}
+                              className="portal-action-sm portal-action-sm--amber"
+                            >
+                              Send to repair
+                            </button>
+                          )}
+                          {acc.status !== 'RESOLVED' && (
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateAccidentStatus(acc.id, 'RESOLVED')}
+                              className="portal-action-sm portal-action-sm--emerald"
+                            >
+                              Resolve
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
       {activeTab === 'drivers' && (
-        <FleetWorkersPanel driversOnly onDriversChanged={() => dispatch(fetchDrivers())} />
-      )}
-
-      {/* Tab: Driver roster & shifts */}
-      {activeTab === 'drivers' && (
-        <div className="glass-panel rounded-2xl overflow-hidden border border-slate-200">
-          <div className="p-4 border-b border-slate-200 flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Users className="w-4 h-4 text-purple-400" /> Driver Management Roster (Dynamic Trip Allocation)
-              </h2>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Drivers are assigned per movement request rather than permanently locked to a single car.
-              </p>
-            </div>
-            <span className="text-xs text-slate-400">{drivers.length} Drivers</span>
+        <div>
+          <div className="portal-table-title">
+            <span>Driver roster ({drivers.length})</span>
+            <button type="button" onClick={() => dispatch(fetchDrivers())} className="portal-link text-xs font-semibold">
+              Refresh
+            </button>
           </div>
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-400 uppercase font-semibold border-b border-slate-200">
+          <div className="portal-surface-table portal-table-scroll overflow-x-auto">
+          <table className="min-w-[900px]">
+            <thead>
               <tr>
                 <th className="p-3.5">Driver Name</th>
                 <th className="p-3.5">License Number</th>
@@ -659,7 +596,7 @@ export default function LogisticsView() {
                 <th className="p-3.5 text-right">Shift</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60 text-slate-700">
+            <tbody>
               {drivers.map(d => (
                 <tr key={d.id} className="hover:bg-slate-50">
                   <td className="p-3.5 font-bold text-slate-900">{d.full_name}</td>
@@ -688,23 +625,28 @@ export default function LogisticsView() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
-      {/* Tab 5: Expenses */}
       {activeTab === 'expenses' && (
-        <div className="space-y-4">
-          <div className="glass-panel rounded-2xl overflow-hidden border border-slate-200">
-            <div className="p-4 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <DollarSign className="w-4 h-4 text-emerald-600" /> Fuel & Maintenance Expense Log
-              </h2>
-              <span className="text-xs text-slate-400">
-                Total Spending: <strong className="text-slate-900">{expenseSummary?.totalSpent?.toLocaleString()} ETB</strong>
-              </span>
-            </div>
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-400 uppercase font-semibold border-b border-slate-200">
+        <div>
+          <div className="portal-table-title">
+            <span>
+              Expense log
+              {expenseSummary?.totalSpent != null && (
+                <span className="font-normal text-slate-500 ml-2">
+                  Total {expenseSummary.totalSpent.toLocaleString()} ETB
+                </span>
+              )}
+            </span>
+            <button type="button" onClick={() => { dispatch(fetchExpenses()); dispatch(fetchExpenseSummary()); }} className="portal-link text-xs font-semibold">
+              Refresh
+            </button>
+          </div>
+          <div className="portal-surface-table portal-table-scroll overflow-x-auto">
+            <table className="min-w-[900px]">
+              <thead>
                 <tr>
                   <th className="p-3.5">Vehicle</th>
                   <th className="p-3.5">Type</th>
@@ -715,7 +657,7 @@ export default function LogisticsView() {
                   <th className="p-3.5">Receipt</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60 text-slate-700">
+              <tbody>
                 {expenses.map(e => (
                   <tr key={e.id} className="hover:bg-slate-50">
                     <td className="p-3.5 font-bold text-slate-900 font-mono">{e.vehicle_plate}</td>
@@ -752,7 +694,7 @@ export default function LogisticsView() {
               <select
                 value={driverShiftForm.shift_type}
                 onChange={(e) => setDriverShiftForm({ shift_type: e.target.value })}
-                className="w-full p-2.5 rounded-xl border"
+                className="portal-field"
               >
                 {DRIVER_SHIFT_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -804,7 +746,7 @@ export default function LogisticsView() {
                       is_weekend_eligible: weekend
                     });
                   }}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white font-medium"
+                  className="portal-field font-medium"
                 >
                   <option value="NORMAL_DAY">☀️ Day shift (08:00 - 18:00)</option>
                   <option value="NIGHT_SHIFT">🌙 Night shift (18:00 - 06:00)</option>
@@ -868,7 +810,7 @@ export default function LogisticsView() {
       {/* Modal: Change Operational Status */}
       {statusModalVeh && (
         <div className="portal-modal-backdrop fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="glass-panel p-6 rounded-2xl w-full max-w-md border border-slate-300 space-y-4">
+          <div className="glass-panel p-6 rounded-2xl w-full max-w-md border border-slate-300 space-y-4 bg-white">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Sliders className="w-5 h-5 text-amber-700" /> Update Availability: {statusModalVeh.plate_number}
             </h3>
@@ -881,7 +823,7 @@ export default function LogisticsView() {
                 <select
                   value={statusForm.operational_status}
                   onChange={e => setStatusForm({ operational_status: e.target.value })}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white font-medium"
+                  className="portal-field font-medium"
                 >
                   <option value="AVAILABLE">✅ AVAILABLE (Ready for Dispatch)</option>
                   <option value="IN_ACCIDENT">🚨 IN_ACCIDENT (Grounded for Incident Analysis)</option>
@@ -927,7 +869,7 @@ export default function LogisticsView() {
                 <select
                   value={projectForm.project_id}
                   onChange={e => setProjectForm({ project_id: e.target.value })}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white font-medium"
+                  className="portal-field font-medium"
                 >
                   {projects.map(p => (
                     <option key={p.id} value={p.id}>{p.name} ({p.code})</option>
@@ -948,148 +890,6 @@ export default function LogisticsView() {
                 >
                   Reassign Project
                 </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal: Register Vehicle */}
-      {showVehModal && (
-        <div className="portal-modal-backdrop fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="glass-panel p-6 rounded-2xl w-full max-w-md border border-slate-300 space-y-4">
-            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Car className="w-5 h-5 text-blue-400" /> Register Vehicle
-            </h3>
-            <form onSubmit={handleCreateVeh} className="space-y-3 text-xs">
-              <div>
-                <label className="text-slate-700 block mb-1 font-medium">Plate Number</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. ET-3-A99887"
-                  value={vehForm.plate_number}
-                  onChange={e => setVehForm({ ...vehForm, plate_number: e.target.value })}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-slate-800 font-mono uppercase"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-slate-700 block mb-1 font-medium">Make</label>
-                  <input
-                    type="text"
-                    required
-                    value={vehForm.make}
-                    onChange={e => setVehForm({ ...vehForm, make: e.target.value })}
-                    className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="text-slate-700 block mb-1 font-medium">Model</label>
-                  <input
-                    type="text"
-                    required
-                    value={vehForm.model}
-                    onChange={e => setVehForm({ ...vehForm, model: e.target.value })}
-                    className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="text-slate-700 block mb-1 font-medium">Year</label>
-                  <input
-                    type="number"
-                    value={vehForm.year}
-                    onChange={e => setVehForm({ ...vehForm, year: e.target.value })}
-                    className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="text-slate-700 block mb-1 font-medium">Capacity</label>
-                  <input
-                    type="number"
-                    value={vehForm.capacity}
-                    onChange={e => setVehForm({ ...vehForm, capacity: e.target.value })}
-                    className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="text-slate-700 block mb-1 font-medium">Fuel</label>
-                  <select
-                    value={vehForm.fuel_type}
-                    onChange={e => setVehForm({ ...vehForm, fuel_type: e.target.value })}
-                    className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white"
-                  >
-                    <option value="Diesel">Diesel</option>
-                    <option value="Petrol">Petrol</option>
-                    <option value="Hybrid">Hybrid</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="text-slate-700 block mb-1 font-medium">Assigned Operational Shift</label>
-                <select
-                  value={vehForm.shift_type}
-                  onChange={e => {
-                    const val = e.target.value;
-                    let start = '08:00';
-                    let end = '18:00';
-                    let weekend = false;
-                    if (val === 'NIGHT_SHIFT') {
-                      start = '18:00';
-                      end = '06:00';
-                      weekend = true;
-                    } else if (val === 'WEEKEND') {
-                      start = '08:00';
-                      end = '20:00';
-                      weekend = true;
-                    } else if (val === 'ALL_HOURS') {
-                      start = '00:00';
-                      end = '23:59';
-                      weekend = true;
-                    }
-                    setVehForm({
-                      ...vehForm,
-                      shift_type: val,
-                      shift_start_time: start,
-                      shift_end_time: end,
-                      is_weekend_eligible: weekend
-                    });
-                  }}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white font-medium"
-                >
-                  <option value="NORMAL_DAY">☀️ Normal Working Day (08:00 - 18:00 Mon-Fri)</option>
-                  <option value="NIGHT_SHIFT">🌙 Night Shift (18:00 - 06:00 Daily)</option>
-                  <option value="WEEKEND">📅 Weekend Duty (Sat - Sun, 08:00 - 20:00)</option>
-                  <option value="ALL_HOURS">⚡ 24/7 All Hours (On-Call Fleet)</option>
-                </select>
-              </div>
-              <div>
-                <label className="text-slate-700 block mb-1 font-medium">Current Odometer (km)</label>
-                <input
-                  type="number"
-                  value={vehForm.odometer_km}
-                  onChange={e => setVehForm({ ...vehForm, odometer_km: e.target.value })}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-slate-800 font-mono"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowVehModal(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-semibold"
-                >
-                  Cancel
-                </button>
-                <LoadingButton
-                  type="submit"
-                  loading={fleetSaving}
-                  loadingLabel="Registering…"
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold"
-                >
-                  Register
-                </LoadingButton>
               </div>
             </form>
           </div>
@@ -1124,7 +924,7 @@ export default function LogisticsView() {
                   <select
                     value={expForm.expense_type}
                     onChange={e => setExpForm({ ...expForm, expense_type: e.target.value })}
-                    className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white font-semibold"
+                    className="portal-field font-semibold"
                   >
                     <option value="FUEL">Fuel</option>
                     <option value="MAINTENANCE">Maintenance</option>
@@ -1140,7 +940,7 @@ export default function LogisticsView() {
                     placeholder="e.g. 5200"
                     value={expForm.amount}
                     onChange={e => setExpForm({ ...expForm, amount: e.target.value })}
-                    className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white font-bold"
+                    className="portal-field font-bold"
                   />
                 </div>
               </div>
@@ -1161,7 +961,7 @@ export default function LogisticsView() {
                   placeholder="e.g. TotalEnergies 65L Diesel fuel receipt"
                   value={expForm.description}
                   onChange={e => setExpForm({ ...expForm, description: e.target.value })}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white"
+                  className="portal-field"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">

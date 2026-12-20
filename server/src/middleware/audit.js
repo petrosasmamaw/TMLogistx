@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import db, { getStore } from '../db/connection.js';
+import db, { getStore, queueStoreSave } from '../db/connection.js';
 
 /**
  * Log sensitive operational actions into the audit_logs table
@@ -49,6 +49,10 @@ export async function logAudit({
       const store = getStore();
       if (!store.audit_logs) store.audit_logs = [];
       store.audit_logs.unshift(auditEntry);
+      if (store.audit_logs.length > 5000) {
+        store.audit_logs.length = 5000;
+      }
+      queueStoreSave();
     }
   } catch (err) {
     console.error('[Audit Log Error] Failed to write audit record:', err.message);

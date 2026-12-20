@@ -3,12 +3,6 @@ import { Car, Navigation, TrendingUp } from 'lucide-react';
 import { apiRequest } from '../../api/client.js';
 import AdminStatCard from '../admin/AdminStatCard.jsx';
 import { TableSkeleton } from '../ui/Skeleton.jsx';
-import {
-  countExternalRidesForDashboard,
-  matchesExternalRideFilter,
-  externalRideStatusLabel,
-  isExternalRideRequest
-} from '../../utils/rideHelpers.js';
 import TripRequestCard from './TripRequestCard.jsx';
 import { mergeRequestRows, PROJECT_REQUEST_UPSERT } from '../../utils/mergeRequests.js';
 
@@ -56,11 +50,8 @@ export default function ProjectTripsPanel({ projectId }) {
       all: requests.length,
       pending: requests.filter((r) => r.status === 'PENDING').length,
       active: requests.filter((r) =>
-        ['ASSIGNED', 'IN_TRANSIT', 'EXTERNAL_AUTHORIZED', 'ACCEPTED', 'HEADING_TO_PICKUP', 'ARRIVED'].includes(
-          r.status
-        )
+        ['ASSIGNED', 'IN_TRANSIT', 'ACCEPTED', 'HEADING_TO_PICKUP', 'ARRIVED'].includes(r.status)
       ).length,
-      external: countExternalRidesForDashboard(requests),
       completed: requests.filter((r) => r.status === 'COMPLETED').length
     }),
     [requests]
@@ -68,12 +59,9 @@ export default function ProjectTripsPanel({ projectId }) {
 
   const filteredRides = useMemo(() => {
     if (rideFilter === 'ALL') return requests;
-    if (rideFilter === 'EXTERNAL') return requests.filter(matchesExternalRideFilter);
     if (rideFilter === 'ACTIVE') {
       return requests.filter((r) =>
-        ['ASSIGNED', 'IN_TRANSIT', 'EXTERNAL_AUTHORIZED', 'ACCEPTED', 'HEADING_TO_PICKUP', 'ARRIVED'].includes(
-          r.status
-        )
+        ['ASSIGNED', 'IN_TRANSIT', 'ACCEPTED', 'HEADING_TO_PICKUP', 'ARRIVED'].includes(r.status)
       );
     }
     return requests.filter((r) => r.status === rideFilter);
@@ -82,9 +70,7 @@ export default function ProjectTripsPanel({ projectId }) {
   const tableRows =
     rideFilter === 'ACTIVE'
       ? filteredRides.filter((r) =>
-          ['ASSIGNED', 'IN_TRANSIT', 'EXTERNAL_AUTHORIZED', 'ACCEPTED', 'HEADING_TO_PICKUP', 'ARRIVED'].includes(
-            r.status
-          )
+          ['ASSIGNED', 'IN_TRANSIT', 'ACCEPTED', 'HEADING_TO_PICKUP', 'ARRIVED'].includes(r.status)
         )
       : rideFilter === 'ALL'
         ? requests
@@ -93,7 +79,7 @@ export default function ProjectTripsPanel({ projectId }) {
   if (!projectId) {
     return (
       <p className="text-sm text-live-text border-l-[3px] border-live pl-3 py-2 font-medium bg-transparent">
-        Your account is not linked to a project. Ask your master person or admin to assign a project.
+        Your account is not linked to a project. Ask your Country Director or admin to assign a project.
       </p>
     );
   }
@@ -128,14 +114,6 @@ export default function ProjectTripsPanel({ projectId }) {
           tone="blue"
           active={rideFilter === 'ACTIVE'}
           onClick={() => setRideFilter('ACTIVE')}
-        />
-        <AdminStatCard
-          icon={Navigation}
-          label="Uber / RIDE"
-          value={rideStats.external}
-          tone="rose"
-          active={rideFilter === 'EXTERNAL'}
-          onClick={() => setRideFilter('EXTERNAL')}
         />
         <AdminStatCard
           icon={Car}
@@ -181,7 +159,7 @@ export default function ProjectTripsPanel({ projectId }) {
                 <td className="p-3 max-w-[140px] truncate">{r.pickup_address || '—'}</td>
                 <td className="p-3 max-w-[160px] truncate">{r.destination_address || '—'}</td>
                 <td className="p-3">
-                  {isExternalRideRequest(r) ? externalRideStatusLabel(r) : r.status}
+                  {r.status}
                 </td>
                 <td className="p-3 text-slate-500 whitespace-nowrap">
                   {r.requested_datetime || r.created_at

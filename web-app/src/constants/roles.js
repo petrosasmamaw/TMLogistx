@@ -8,7 +8,7 @@ export function normalizeRole(role) {
 
 export const ROLE_LABELS = {
   SYSTEM_ADMIN: 'System Admin',
-  MASTER_PERSON: 'Master Person',
+  MASTER_PERSON: 'Country Director',
   LOGISTICS_COORDINATOR: 'Logistics Coordinator',
   MOVEMENT_CENTER: 'Movement Center',
   MOVEMENT_OFFICER: 'Movement Center',

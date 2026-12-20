@@ -20,7 +20,7 @@ export default function Navbar() {
       case 'SYSTEM_ADMIN':
         return <span className="bg-purple-500/20 text-purple-300 border border-purple-500/40 px-2 py-0.5 rounded-full text-xs font-semibold flex items-center gap-1"><Shield className="w-3 h-3" /> System Admin</span>;
       case 'MASTER_PERSON':
-        return <span className="bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full text-xs font-semibold flex items-center gap-1"><UserCheck className="w-3 h-3" /> Master Person</span>;
+        return <span className="bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full text-xs font-semibold flex items-center gap-1"><UserCheck className="w-3 h-3" /> Country Director</span>;
       case 'LOGISTICS_COORDINATOR':
         return <span className="bg-blue-500/20 text-blue-300 border border-blue-500/40 px-2 py-0.5 rounded-full text-xs font-semibold flex items-center gap-1"><Truck className="w-3 h-3" /> Logistics Coordinator</span>;
       case 'MOVEMENT_OFFICER':

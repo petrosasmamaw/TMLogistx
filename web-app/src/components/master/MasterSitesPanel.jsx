@@ -243,7 +243,7 @@ export default function MasterSitesPanel() {
     <div className="space-y-6">
       <AdminSectionHeader
         icon={MapPin}
-        title="Sites & worker assignment (Master Person)"
+        title="Sites & worker assignment (Country Director)"
         subtitle="For your selected project: create cities/sites, onboard coordinators and movement officers, and assign site leads — coordinator only, officer only, or both."
         actions={
           <div className="flex flex-wrap gap-2">

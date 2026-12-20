@@ -29,3 +29,8 @@ Thumbs.db
 
 # Cursor
 .cursor/
+
+# Local dev tooling
+mobile-app/.tool/
+mobile-app/.metro-health-check*
+~$*.docx

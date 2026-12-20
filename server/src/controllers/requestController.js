@@ -489,3 +489,75 @@ export async function rejectRequest(req, res, next) {
     next(err);
   }
 }
+
+/**
+ * Remove all PENDING staff movement requests (testing / queue reset).
+ * Does not delete completed, assigned, or in-progress trips.
+ */
+export async function purgePendingRequests(req, res, next) {
+  try {
+    const store = getStore();
+    const pendingIds = new Set();
+    const removed = [];
+
+    store.movement_requests = (store.movement_requests || []).filter((row) => {
+      if (String(row.status || '').toUpperCase() !== 'PENDING') return true;
+      pendingIds.add(row.id);
+      removed.push({
+        id: row.id,
+        request_code: row.request_code,
+        staff_id: row.staff_id,
+        project_id: row.project_id
+      });
+      return false;
+    });
+
+    let assignmentsTouched = 0;
+    for (const assignment of store.trip_assignments || []) {
+      if (!pendingIds.has(assignment.request_id)) continue;
+      if (assignment.status === 'COMPLETED') continue;
+      assignment.status = 'CANCELLED';
+      assignment.updated_at = new Date();
+      assignmentsTouched += 1;
+
+      const vehicle = store.vehicles.find((v) => v.id === assignment.vehicle_id);
+      if (vehicle && vehicle.operational_status === 'BUSY') {
+        vehicle.operational_status = 'AVAILABLE';
+        vehicle.updated_at = new Date();
+      }
+      const driver = store.drivers.find((d) => d.id === assignment.driver_id);
+      if (driver && driver.availability_status === 'ON_TRIP') {
+        driver.availability_status = 'AVAILABLE';
+        driver.updated_at = new Date();
+      }
+    }
+
+    queueStoreSave();
+
+    await logAudit({
+      userId: req.user.userId,
+      action: 'MOVEMENT_REQUESTS_PURGED',
+      entityType: 'MOVEMENT_REQUEST',
+      entityId: null,
+      projectId: getRequesterProjectId(req.user, store),
+      newValues: { removed_count: removed.length, request_ids: removed.map((r) => r.id) },
+      ipAddress: req.ip || '127.0.0.1'
+    });
+
+    removed.forEach((row) => {
+      if (row.project_id) {
+        emitToProject(row.project_id, 'movement_request:removed', { requestId: row.id });
+      }
+    });
+
+    res.json({
+      success: true,
+      message: `Removed ${removed.length} pending movement request(s)`,
+      removed_count: removed.length,
+      assignments_touched: assignmentsTouched,
+      data: removed
+    });
+  } catch (err) {
+    next(err);
+  }
+}

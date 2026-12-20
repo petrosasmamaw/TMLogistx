@@ -24,6 +24,7 @@ import policyRoutes from './routes/policyRoutes.js';
 import personalFuelRoutes from './routes/personalFuelRoutes.js';
 import siteRoutes from './routes/siteRoutes.js';
 import geoRoutes from './routes/geoRoutes.js';
+import auditRoutes from './routes/auditRoutes.js';
 import db from './db/connection.js';
 import { buildExpressCorsOptions } from './utils/corsOptions.js';
 
@@ -74,12 +75,14 @@ app.use((req, res, next) => {
 
 // System Health Check
 app.get('/api/health', (req, res) => {
+  const mapboxConfigured = String(config.mapboxAccessToken || '').trim().startsWith('pk.');
   res.json({
     status: 'online',
     system: 'TMLogistx Central Server',
     version: '1.0.0',
     timestamp: new Date().toISOString(),
     currency: config.defaultCurrency,
+    mapboxConfigured,
     rolesSupported: ['SYSTEM_ADMIN', 'MASTER_PERSON', 'LOGISTICS_COORDINATOR', 'MOVEMENT_CENTER', 'MOVEMENT_OFFICER', 'STAFF', 'DRIVER'],
     persistence: db.isLiveDb() ? 'neon-postgres' : 'local-file',
     cors: {
@@ -109,6 +112,7 @@ app.use('/api/policies', policyRoutes);
 app.use('/api/personal-fuel', personalFuelRoutes);
 app.use('/api/sites', siteRoutes);
 app.use('/api/geo', geoRoutes);
+app.use('/api/audit-logs', auditRoutes);
 
 // 404 & Centralized Error Handlers
 app.use(notFoundHandler);

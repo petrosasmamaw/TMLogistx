@@ -174,7 +174,7 @@ export async function getMe(req, res, next) {
 export async function updateMasterScope(req, res, next) {
   try {
     if (req.user.role !== 'MASTER_PERSON') {
-      return res.status(403).json({ success: false, error: 'Only Master Person accounts can update project scope' });
+      return res.status(403).json({ success: false, error: 'Only Country Director accounts can update project scope' });
     }
 
     const { active_project_id, active_site_id } = req.body;

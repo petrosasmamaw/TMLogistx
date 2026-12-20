@@ -31,6 +31,8 @@ export function buildTripMapHtml({
   initialPickMode = null,
   initialPickLat = null,
   initialPickLng = null,
+  requestFormPick = false,
+  pickupLocationSource = 'gps',
 }) {
   const token = getMapboxAccessToken();
   const style = getMapboxStyleId();
@@ -45,21 +47,29 @@ export function buildTripMapHtml({
     return Math.abs(aLat - bLat) < 0.00025 && Math.abs(aLng - bLng) < 0.00025;
   };
 
+  const pickupSrcNorm = String(pickupLocationSource || 'gps').toLowerCase();
   const markers = [];
 
   if (pickupLat != null && pickupLng != null) {
-    markers.push({ type: 'pickup', lat: pickupLat, lng: pickupLng, label: 'Start' });
+    if (pickupSrcNorm === 'map') {
+      markers.push({ type: 'pickup', lat: pickupLat, lng: pickupLng, label: 'Start' });
+    } else if (markerMode === 'driver') {
+      markers.push({ type: 'pickup', lat: pickupLat, lng: pickupLng, label: 'Start' });
+    }
   }
   if (destLat != null && destLng != null) {
     markers.push({ type: 'dest', lat: destLat, lng: destLng, label: 'End' });
   }
-  if (
-    markerMode === 'staff' &&
-    staffLat != null &&
-    staffLng != null &&
-    !nearCoord(staffLat, staffLng, pickupLat, pickupLng)
-  ) {
-    markers.push({ type: 'staff', lat: staffLat, lng: staffLng, label: 'You' });
+  if (markerMode === 'staff' && staffLat != null && staffLng != null) {
+    const staffOnPickup = nearCoord(staffLat, staffLng, pickupLat, pickupLng);
+    const keepStaffOnDestPick = requestFormPick && initialPickMode === 'destination';
+    if (pickupSrcNorm === 'gps') {
+      markers.push({ type: 'staff', lat: staffLat, lng: staffLng, label: 'You' });
+    } else if (pickupSrcNorm === 'map' && (!staffOnPickup || keepStaffOnDestPick)) {
+      markers.push({ type: 'staff', lat: staffLat, lng: staffLng, label: 'You' });
+    } else if (pickupSrcNorm === 'manual' && pickupLat == null) {
+      markers.push({ type: 'staff', lat: staffLat, lng: staffLng, label: 'You' });
+    }
   }
   if (markerMode === 'driver' && driverLat != null && driverLng != null) {
     markers.push({ type: 'driver', lat: driverLat, lng: driverLng, label: 'You' });
@@ -82,6 +92,8 @@ export function buildTripMapHtml({
     lat: initialPickLat != null ? Number(initialPickLat) : null,
     lng: initialPickLng != null ? Number(initialPickLng) : null,
   });
+  const requestFormPickJson = requestFormPick ? 'true' : 'false';
+  const pickupLocSourceJson = JSON.stringify(pickupSrcNorm);
 
   return `<!DOCTYPE html>
 <html>
@@ -142,26 +154,98 @@ export function buildTripMapHtml({
       var driverCarImg = ${driverIconJson};
       var staffMarkerImg = ${staffIconJson};
       var destMarkerImg = ${destIconJson};
-      function imgMarker(url, w, h, ax, ay, shadow) {
+      var requestFormPick = ${requestFormPickJson};
+      var pickupLocSource = ${pickupLocSourceJson};
+      function imgMarker(url, w, h, ax, ay, imgFilter) {
         if (!url) return null;
-        var sh = shadow || 'drop-shadow(0 2px 5px rgba(15,31,25,.35))';
+        var flt = imgFilter || 'drop-shadow(0 2px 5px rgba(15,31,25,.35))';
         var safeUrl = String(url).replace(/"/g, '&quot;');
         return L.divIcon({
           className: '',
-          html: '<img src="' + safeUrl + '" alt="" style="width:' + w + 'px;height:' + h + 'px;object-fit:contain;display:block;filter:' + sh + '" />',
+          html: '<img src="' + safeUrl + '" alt="" style="width:' + w + 'px;height:' + h + 'px;object-fit:contain;display:block;filter:' + flt + '" />',
           iconSize: [w, h],
           iconAnchor: [ax, ay]
         });
       }
-      function staffLocationIcon() {
-        var staffIc = imgMarker(staffMarkerImg, 32, 32, 16, 28);
-        if (staffIc) return staffIc;
+      function staffLocationIcon(variant) {
+        var v = variant || 'color';
+        if (v === 'green' || v === 'color') {
+          var greenIc = imgMarker(staffMarkerImg, 32, 32, 16, 28);
+          if (greenIc) return greenIc;
+          return pinIcon('#0b7a5a');
+        }
         return pinIcon('#0b7a5a');
+      }
+      var REQUEST_LIVE_BLUE = '#2563eb';
+      var REQUEST_START_GREEN = '#0b7a5a';
+      function requestFormPersonIcon(fill) {
+        var edge = 'rgba(15,31,25,0.42)';
+        var svg =
+          '<svg xmlns="http://www.w3.org/2000/svg" width="34" height="38" viewBox="0 0 24 28">' +
+          '<circle cx="12" cy="7.4" r="5.4" fill="none" stroke="' +
+          edge +
+          '" stroke-width="1.4"/>' +
+          '<circle cx="12" cy="7.2" r="4.55" fill="' +
+          fill +
+          '" stroke="#ffffff" stroke-width="2.1"/>' +
+          '<path fill="' +
+          fill +
+          '" stroke="#ffffff" stroke-width="1.75" stroke-linejoin="round" d="M3.8 27.2c0-5.1 3.65-8.6 8.2-8.6s8.2 3.5 8.2 8.6"/>' +
+          '<path fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="1.1" stroke-linecap="round" d="M8.2 21.8c1.35-1 2.85-1.55 3.8-1.55"/>' +
+          '</svg>';
+        return L.divIcon({
+          className: '',
+          html:
+            '<div style="width:34px;height:38px;line-height:0;filter:drop-shadow(0 2px 6px rgba(15,31,25,.32))">' +
+            svg +
+            '</div>',
+          iconSize: [34, 38],
+          iconAnchor: [17, 34],
+        });
+      }
+      function requestLiveIcon() {
+        return requestFormPersonIcon(REQUEST_LIVE_BLUE);
+      }
+      function requestStartIcon() {
+        return requestFormPersonIcon(REQUEST_START_GREEN);
+      }
+      var REQUEST_DEST_RED = '#d64545';
+      function requestDestPinIcon() {
+        var destIc = imgMarker(
+          destMarkerImg,
+          32,
+          40,
+          16,
+          36,
+          'drop-shadow(0 3px 7px rgba(214,69,69,.35))'
+        );
+        if (destIc) return destIc;
+        var svg =
+          '<svg xmlns="http://www.w3.org/2000/svg" width="34" height="42" viewBox="0 0 24 24">' +
+          '<path fill="' +
+          REQUEST_DEST_RED +
+          '" stroke="rgba(15,31,25,0.35)" stroke-width="1.25" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>' +
+          '<circle cx="12" cy="9" r="2.35" fill="#ffffff" stroke="' +
+          REQUEST_DEST_RED +
+          '" stroke-width="0.6"/>' +
+          '</svg>';
+        return L.divIcon({
+          className: '',
+          html:
+            '<div style="width:34px;height:42px;line-height:0;filter:drop-shadow(0 3px 7px rgba(214,69,69,.38))">' +
+            svg +
+            '</div>',
+          iconSize: [34, 42],
+          iconAnchor: [17, 38],
+        });
       }
       function destinationIcon() {
         var destIc = imgMarker(destMarkerImg, 32, 40, 16, 36, 'drop-shadow(0 2px 5px rgba(15,31,25,.35))');
         if (destIc) return destIc;
         return pinIcon('#d64545');
+      }
+      function requestFormDestIcon() {
+        return requestDestPinIcon();
       }
       function icon(type) {
         if (type === 'driver') {
@@ -175,29 +259,44 @@ export function buildTripMapHtml({
             iconSize: [28, 28], iconAnchor: [14, 14]
           });
         }
-        if (type === 'staff' || type === 'pickup') {
-          return staffLocationIcon();
+        if (type === 'staff') {
+          return requestLiveIcon();
+        }
+        if (type === 'pickup') {
+          if (requestFormPick && activePickMode === 'pickup') return requestStartIcon();
+          if (pickupLocSource === 'map') return requestStartIcon();
+          return requestLiveIcon();
         }
         if (type === 'dest') {
-          return destinationIcon();
+          return requestFormDestIcon();
         }
-        return staffLocationIcon();
+        return requestLiveIcon();
       }
       function pickModeIcon(mode) {
+        if (requestFormPick) {
+          if (mode === 'destination') return requestFormDestIcon();
+          return requestStartIcon();
+        }
         if (mode === 'destination') {
           return destinationIcon();
         }
-        return staffLocationIcon();
+        return staffLocationIcon('color');
+      }
+      function nearLatLng(aLat, aLng, bLat, bLng) {
+        if (aLat == null || aLng == null || bLat == null || bLng == null) return false;
+        return Math.abs(aLat - bLat) < 0.00025 && Math.abs(aLng - bLng) < 0.00025;
       }
       var group = [];
       var driverMarker = null;
       var staffMarker = null;
+      var pickupMarker = null;
       var liveLine = null;
       markers.forEach(function (m) {
-        var mk = L.marker([m.lat, m.lng], { icon: icon(m.type), zIndexOffset: m.type === 'driver' ? 500 : 400 }).addTo(map);
+        var mk = L.marker([m.lat, m.lng], { icon: icon(m.type), zIndexOffset: m.type === 'driver' ? 500 : m.type === 'pickup' ? 450 : 400 }).addTo(map);
         group.push(mk);
         if (m.type === 'driver') driverMarker = mk;
         if (m.type === 'staff') staffMarker = mk;
+        if (m.type === 'pickup') pickupMarker = mk;
       });
       var planLine = null;
       var planFitted = false;
@@ -250,6 +349,21 @@ export function buildTripMapHtml({
         } catch (err2) {}
       }
 
+      function syncRequestMarkers() {
+        if (!requestFormPick || !pickupMarker) return;
+        if (activePickMode !== 'destination' || !pickMarker) {
+          if (!map.hasLayer(pickupMarker)) pickupMarker.addTo(map);
+          return;
+        }
+        var p = pickMarker.getLatLng();
+        var pu = pickupMarker.getLatLng();
+        if (nearLatLng(pu.lat, pu.lng, p.lat, p.lng)) {
+          if (map.hasLayer(pickupMarker)) map.removeLayer(pickupMarker);
+        } else if (!map.hasLayer(pickupMarker)) {
+          pickupMarker.addTo(map);
+        }
+      }
+
       function ensurePickMarker(lat, lng, mode) {
         var ic = pickModeIcon(mode);
         if (!pickMarker) {
@@ -257,11 +371,13 @@ export function buildTripMapHtml({
           pickMarker.on('dragend', function () {
             var p = pickMarker.getLatLng();
             postMapPick(p.lat, p.lng, activePickMode);
+            syncRequestMarkers();
           });
         } else {
           pickMarker.setLatLng([lat, lng]);
           pickMarker.setIcon(ic);
         }
+        syncRequestMarkers();
       }
 
       function setPickMode(mode, lat, lng) {
@@ -276,16 +392,20 @@ export function buildTripMapHtml({
             pickMarker = null;
           }
           if (map.getContainer()) map.getContainer().style.cursor = '';
+          if (requestFormPick && staffMarker) {
+            staffMarker.setIcon(icon('staff'));
+          }
           return;
         }
         if (map.getContainer()) map.getContainer().style.cursor = 'crosshair';
+        if (requestFormPick && staffMarker) {
+          staffMarker.setIcon(icon('staff'));
+        }
         if (lat != null && lng != null) {
           ensurePickMarker(lat, lng, activePickMode);
           var pickZoom = activePickMode === 'destination' ? 16 : 15;
           map.setView([lat, lng], pickZoom, { animate: false });
-          postMapPick(lat, lng, activePickMode);
-          setTimeout(function () { map.invalidateSize(true); }, 80);
-          setTimeout(function () { map.invalidateSize(true); }, 350);
+          setTimeout(function () { map.invalidateSize(true); }, 120);
         }
         onMapPickClick = function (e) {
           ensurePickMarker(e.latlng.lat, e.latlng.lng, activePickMode);
@@ -314,6 +434,9 @@ export function buildTripMapHtml({
 
       function applyUpdate(p) {
         if (!p) return;
+        if (p.pickupLocationSource) {
+          pickupLocSource = String(p.pickupLocationSource).toLowerCase();
+        }
         if (p.planRoute && p.planRoute.length >= 2) {
           if (planLine) planLine.setLatLngs(p.planRoute);
           else planLine = L.polyline(p.planRoute, { color: '#0b7a5a', weight: 5, opacity: 0.85, dashArray: '1 9', lineCap: 'round' }).addTo(map);
@@ -329,14 +452,34 @@ export function buildTripMapHtml({
           }
         }
         if (p.staffLat != null && p.staffLng != null) {
-          if (!staffShouldShow(p.staffLat, p.staffLng)) {
+          var hideStaff =
+            pickupLocSource === 'gps'
+              ? false
+              : (requestFormPick && activePickMode === 'destination'
+                  ? false
+                  : !staffShouldShow(p.staffLat, p.staffLng)) ||
+                (requestFormPick &&
+                  activePickMode === 'pickup' &&
+                  pickMarker &&
+                  nearLatLng(
+                    p.staffLat,
+                    p.staffLng,
+                    pickMarker.getLatLng().lat,
+                    pickMarker.getLatLng().lng
+                  ));
+          if (hideStaff) {
             if (staffMarker) {
               map.removeLayer(staffMarker);
               staffMarker = null;
             }
-          } else if (staffMarker) glideTo(staffMarker, p.staffLat, p.staffLng);
-          else {
-            staffMarker = L.marker([p.staffLat, p.staffLng], { icon: icon('staff'), zIndexOffset: 400 }).addTo(map);
+          } else {
+            var staffIc = icon('staff');
+            if (staffMarker) {
+              staffMarker.setIcon(staffIc);
+              glideTo(staffMarker, p.staffLat, p.staffLng);
+            } else {
+              staffMarker = L.marker([p.staffLat, p.staffLng], { icon: staffIc, zIndexOffset: 400 }).addTo(map);
+            }
           }
         }
         if (p.liveRoute && p.liveRoute.length >= 2) {
@@ -373,6 +516,12 @@ export function buildTripMapHtml({
       window.addEventListener('message', function (e) {
         var d = e && e.data;
         if (!d) return;
+        if (d.type === 'TRIP_MAP_INVALIDATE') {
+          try {
+            map.invalidateSize(true);
+          } catch (invErr) {}
+          return;
+        }
         if (d.type === 'TRIP_MAP_UPDATE') applyUpdate(d);
       });
     })();
@@ -392,6 +541,7 @@ export function buildRequestPreviewMapHtml({
   planRouteCoords = [],
   destIconUrl = '',
   staffIconUrl = '',
+  pickupLocationSource = 'gps',
 }) {
   return buildTripMapHtml({
     centerLat,
@@ -408,5 +558,8 @@ export function buildRequestPreviewMapHtml({
     liveRouteCoords: [],
     destIconUrl,
     staffIconUrl,
+    pickupLocationSource,
+    staffLat: pickupLocationSource === 'gps' ? pickupLat : null,
+    staffLng: pickupLocationSource === 'gps' ? pickupLng : null,
   });
 }

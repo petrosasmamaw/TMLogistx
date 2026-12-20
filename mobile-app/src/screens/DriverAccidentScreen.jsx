@@ -110,7 +110,7 @@ export default function DriverAccidentScreen({ onBack, onComplete }) {
 
       Alert.alert(
         'Incident reported',
-        'Coordinators and master person can see this under Accidents on the web portal.'
+        'Coordinators and Country Director can see this under Accidents on the web portal.'
       );
 
       if (onComplete) onComplete(res);
@@ -127,7 +127,7 @@ export default function DriverAccidentScreen({ onBack, onComplete }) {
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>Vehicle accident report</Text>
-          <Text style={styles.subtitle}>Alerts logistics coordinator and master person</Text>
+          <Text style={styles.subtitle}>Alerts logistics coordinator and Country Director</Text>
         </View>
         {onBack && (
           <TouchableOpacity onPress={onBack} style={styles.backBtn}>

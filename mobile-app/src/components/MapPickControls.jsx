@@ -16,6 +16,8 @@ export default function MapPickControls({
   onCancel,
   selecting = false,
   coordHint = '',
+  /** Raise actions when a peek bottom sheet is visible (staff request form). */
+  sheetBottomOffset = 0,
 }) {
   const insets = useSafeAreaInsets();
   const title = kind === 'destination' ? 'Choose destination' : 'Choose start point';
@@ -35,7 +37,15 @@ export default function MapPickControls({
         </View>
       </View>
 
-      <View style={[styles.actionsRow, { paddingBottom: NAV_TOTAL_BOTTOM + Math.max(insets.bottom, spacing.sm) }]}>
+      <View
+        style={[
+          styles.actionsRow,
+          {
+            paddingBottom:
+              NAV_TOTAL_BOTTOM + Math.max(insets.bottom, spacing.sm) + sheetBottomOffset,
+          },
+        ]}
+      >
         <TouchableOpacity style={styles.iconBtn} onPress={onCancel} accessibilityLabel="Cancel map pick">
           <Ionicons name="close" size={22} color={colors.ink} />
         </TouchableOpacity>

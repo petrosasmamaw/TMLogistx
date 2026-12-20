@@ -1,6 +1,6 @@
 import { applyMapRuntimeConfig } from './mapboxSession.js';
 
-const CACHE_KEY = 'tmlogistx_map_runtime_v1';
+const CACHE_KEY = 'tmlogistx_map_runtime_v2';
 const CACHE_MS = 60 * 60 * 1000;
 
 function readCache() {
@@ -34,7 +34,12 @@ export async function loadMapRuntimeConfig() {
   const envToken = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN || '';
   const envStyle = import.meta.env.VITE_MAPBOX_STYLE || 'mapbox/streets-v12';
   if (envToken.startsWith('pk.')) {
-    const data = { mapboxPublicToken: envToken, mapboxStyle: envStyle };
+    const data = {
+      mapboxPublicToken: envToken,
+      mapboxStyle: envStyle,
+      mapboxConfigured: true,
+      routesConfigured: true,
+    };
     applyMapRuntimeConfig(data);
     writeCache(data);
     return data;
@@ -56,5 +61,10 @@ export async function loadMapRuntimeConfig() {
     /* offline — fall back to OSM tiles */
   }
 
-  return { mapboxPublicToken: '', mapboxStyle: envStyle };
+  return {
+    mapboxPublicToken: '',
+    mapboxStyle: envStyle,
+    mapboxConfigured: false,
+    routesConfigured: false,
+  };
 }

@@ -17,7 +17,7 @@ export async function mapboxDrivingRoute(fromLat, fromLng, toLat, toLng) {
   const path = `${fromLng},${fromLat};${toLng},${toLat}`;
   const url =
     `https://api.mapbox.com/directions/v5/mapbox/driving/${path}?` +
-    `${authQuery()}&geometries=geojson&overview=full`;
+    `${authQuery()}&geometries=geojson&overview=full&alternatives=false`;
   const res = await fetch(url);
   if (!res.ok) return null;
   const data = await res.json();

@@ -67,6 +67,13 @@ async function runPhase3Tests() {
     assert(staffLogin.status === 200, 'Staff authenticated successfully');
     const staffToken = staffLogin.body.token;
 
+    const movementLogin = await request(
+      { method: 'POST', path: '/api/auth/login' },
+      { email: 'movement.a@tmlogistx.com', password: 'Password@123' }
+    );
+    assert(movementLogin.status === 200, 'Movement Center authenticated successfully');
+    const movementToken = movementLogin.body.token;
+
     // Step 1: Vehicle Management
     console.log('\n--- 1. Fleet Vehicle Management ---');
     const listVehRes = await request({
@@ -81,11 +88,26 @@ async function runPhase3Tests() {
 
     // Register a new vehicle
     const newVehPlate = 'ET-3-E55667';
-    const createVehRes = await request(
+    const coordCreateVehRes = await request(
       {
         method: 'POST',
         path: '/api/vehicles',
         headers: { Authorization: `Bearer ${coordToken}` }
+      },
+      {
+        plate_number: 'ET-3-BLOCKED',
+        make: 'Toyota',
+        model: 'Hilux',
+        project_id: 'proj-eth-a'
+      }
+    );
+    assert(coordCreateVehRes.status === 403, 'Logistics Coordinator cannot register vehicles (403 Forbidden)');
+
+    const createVehRes = await request(
+      {
+        method: 'POST',
+        path: '/api/vehicles',
+        headers: { Authorization: `Bearer ${movementToken}` }
       },
       {
         plate_number: newVehPlate,
@@ -98,7 +120,7 @@ async function runPhase3Tests() {
         project_id: 'proj-eth-a'
       }
     );
-    assert(createVehRes.status === 201, 'Logistics Coordinator successfully registered new vehicle (201 Created)');
+    assert(createVehRes.status === 201, 'Movement Center successfully registered new vehicle (201 Created)');
     assert(createVehRes.body.data.plate_number === newVehPlate, 'Vehicle plate number properly registered');
     const createdVehId = createVehRes.body.data.id;
 
@@ -118,7 +140,7 @@ async function runPhase3Tests() {
       {
         method: 'POST',
         path: '/api/vehicles',
-        headers: { Authorization: `Bearer ${coordToken}` }
+        headers: { Authorization: `Bearer ${movementToken}` }
       },
       { plate_number: newVehPlate, make: 'Toyota', model: 'Hilux' }
     );

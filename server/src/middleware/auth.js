@@ -85,7 +85,7 @@ export async function requireProjectScope(req, res, next) {
 
     return res.status(403).json({
       success: false,
-      error: `Forbidden: Master Person '${req.user.email}' is not authorized to access project '${targetProjectId}'`
+      error: `Forbidden: Country Director '${req.user.email}' is not authorized to access project '${targetProjectId}'`
     });
   }
 

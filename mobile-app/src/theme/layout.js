@@ -51,3 +51,14 @@ export function floatingShadow(isDark = false) {
 }
 
 export const NAV_TOTAL_BOTTOM = floating.navHeight + floating.navBottom + floating.navGap;
+
+/** Docked sheets start this many px below the safe area (full form). */
+export const DOCKED_SHEET_TOP_GAP = 8;
+
+/** Scroll padding so sheet content (e.g. alerts) clears the floating logo / avatar header. */
+export function dockedSheetBelowHeaderPadding(insets) {
+  const headerBottom = floating.topBar + 44 + insets.top + spacing.sm;
+  const sheetChrome = spacing.lg + 4 + spacing.xl;
+  const contentStart = DOCKED_SHEET_TOP_GAP + insets.top + sheetChrome;
+  return Math.max(spacing.lg, Math.round(headerBottom - contentStart));
+}

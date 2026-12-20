@@ -28,11 +28,17 @@ import {
 } from '../utils/deviceLocation';
 import useMovementFormContext from '../hooks/useMovementFormContext';
 import RideMapScreen from '../components/RideMapScreen';
+import { MAP_PICK_PEEK_HEIGHT } from '../components/BottomSheet';
 import MapPickControls from '../components/MapPickControls';
 import { useSheetBanner } from '../context/SheetBannerContext';
 import TripLiveMap from '../components/TripLiveMap';
 import { Ionicons } from '@expo/vector-icons';
 import { spacing } from '../theme/layout';
+import {
+  canOpenDestinationMapPicker,
+  confirmedDestCoords,
+  confirmedPickupCoords,
+} from '../utils/staffRequestLocations';
 
 function localDateString() {
   const d = new Date();
@@ -55,8 +61,8 @@ function RouteField({ title, children, value }) {
   return (
     <View style={formUi.routeField}>
       <Text style={formUi.routeFieldTitle}>{title}</Text>
-      <View style={formUi.chipRow}>{children}</View>
       <View style={formUi.routeValueWrap}>{value}</View>
+      {children ? <View style={[formUi.chipRow, { marginTop: 8 }]}>{children}</View> : null}
     </View>
   );
 }
@@ -142,10 +148,13 @@ const formUi = StyleSheet.create({
   sheet: {
     backgroundColor: colors.bgSecondary,
     borderRadius: 16,
-    padding: 14,
+    padding: 16,
     borderWidth: 1,
     borderColor: colors.borderSecondary,
-    marginBottom: 14,
+    marginBottom: 16,
+  },
+  sectionGap: {
+    marginTop: 18,
   },
   routeField: {
     gap: 8,
@@ -220,9 +229,9 @@ const formUi = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderSecondary,
     borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    minHeight: 44,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 48,
     fontSize: 14,
     fontWeight: '600',
     color: colors.textPrimary,
@@ -270,6 +279,50 @@ const formUi = StyleSheet.create({
     marginTop: 10,
     lineHeight: 16,
   },
+  routeCard: {
+    backgroundColor: colors.bg,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.borderSecondary,
+    padding: 12,
+    gap: 4,
+  },
+  routeConnector: {
+    width: 2,
+    height: 14,
+    backgroundColor: colors.borderSecondary,
+    marginLeft: 3,
+    marginVertical: 2,
+    borderRadius: 1,
+  },
+  expandLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+    paddingVertical: 8,
+  },
+  expandLinkText: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '700',
+    flex: 1,
+    marginRight: 8,
+  },
+  optionBlock: {
+    marginTop: 4,
+    paddingTop: 4,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSecondary,
+  },
+  optionHint: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: colors.textMuted,
+    letterSpacing: 0.35,
+    textTransform: 'uppercase',
+    marginBottom: 6,
+  },
 });
 
 export const RequestRideScreen = ({ onNavigateToActive }) => {
@@ -293,6 +346,7 @@ export const RequestRideScreen = ({ onNavigateToActive }) => {
   const [destCoords, setDestCoords] = useState(null);
   const [destSource, setDestSource] = useState('map');
 
+  const [showTripOptions, setShowTripOptions] = useState(false);
   const [passengerCount, setPassengerCount] = useState('2');
   const [purpose, setPurpose] = useState('');
   const [cargoNotes, setCargoNotes] = useState('');
@@ -301,6 +355,7 @@ export const RequestRideScreen = ({ onNavigateToActive }) => {
   const [departureDate, setDepartureDate] = useState(localDateString());
   const [departureTime, setDepartureTime] = useState(localTimeString());
   const [dropoffOrWait, setDropoffOrWait] = useState('');
+  const [previewDrivingKm, setPreviewDrivingKm] = useState(null);
 
   const { ctx, showPurpose, showDropoffWait, loading: ctxLoading } = useMovementFormContext(
     user?.project_id
@@ -352,13 +407,6 @@ export const RequestRideScreen = ({ onNavigateToActive }) => {
     refreshGpsPickup();
   }, [refreshGpsPickup]);
 
-  const mapDistancePreview = () => {
-    const pickupOnMap = pickupSource === 'map' || pickupSource === 'gps';
-    if (!pickupOnMap || destSource !== 'map' || !pickupCoords || !destCoords) return '—';
-    const km = haversineKm(pickupCoords.lat, pickupCoords.lng, destCoords.lat, destCoords.lng);
-    return km != null ? `${km} km` : '—';
-  };
-
   /** Prefer live staff GPS when pickup is manual (no pickup pin). */
   const staffLocationSeed = () => {
     if (staffGps?.latitude != null && staffGps?.longitude != null) {
@@ -382,15 +430,6 @@ export const RequestRideScreen = ({ onNavigateToActive }) => {
     setPickupLabel(label);
     setPickupSource('map');
     setPickupMode('map');
-    dispatch(
-      updateLocation({
-        latitude: lat,
-        longitude: lng,
-        accuracy: 0,
-        speedKmh: 0,
-        heading: 0,
-      })
-    );
     setMapPickTarget(null);
   };
 
@@ -414,19 +453,28 @@ export const RequestRideScreen = ({ onNavigateToActive }) => {
   };
 
   const openDestMapPicker = async () => {
+    if (!canOpenDestinationMapPicker(pickupMode, pickupCoords)) {
+      Alert.alert(
+        'Start point required',
+        'Set your pickup first (My location or On map), then choose destination on the map.'
+      );
+      return;
+    }
     setDestMode('map');
     const staff = staffLocationSeed();
+    const startLat = pickupMode !== 'manual' ? pickupCoords?.lat : staff?.lat;
+    const startLng = pickupMode !== 'manual' ? pickupCoords?.lng : staff?.lng;
     const immediate = resolveMapSeed(
-      destCoords?.lat ?? pickupCoords?.lat ?? staff?.lat,
-      destCoords?.lng ?? pickupCoords?.lng ?? staff?.lng
+      destCoords?.lat ?? startLat,
+      destCoords?.lng ?? startLng
     );
     setPickPreview({ lat: immediate.lat, lng: immediate.lng });
     setMapPickTarget('destination');
     try {
       const staff = staffLocationSeed();
       const seed = await tryFreshCoordsForMapSeed(
-        destCoords?.lat ?? pickupCoords?.lat ?? staff?.lat,
-        destCoords?.lng ?? pickupCoords?.lng ?? staff?.lng,
+        destCoords?.lat ?? startLat,
+        destCoords?.lng ?? startLng,
         { allowCachedHint: false }
       );
       setPickPreview({ lat: seed.lat, lng: seed.lng });
@@ -444,6 +492,7 @@ export const RequestRideScreen = ({ onNavigateToActive }) => {
   const selectMyGpsPickup = () => {
     setMapPickTarget(null);
     setPickupMode('gps');
+    setPickupSource('gps');
     refreshGpsPickup();
   };
 
@@ -458,7 +507,12 @@ export const RequestRideScreen = ({ onNavigateToActive }) => {
 
   const handleBackgroundMapPick = useCallback((lat, lng, kind) => {
     if (!mapPickTarget || kind !== mapPickTarget) return;
-    setPickPreview({ lat, lng });
+    setPickPreview((prev) => {
+      if (prev && Math.abs(prev.lat - lat) < 1e-6 && Math.abs(prev.lng - lng) < 1e-6) {
+        return prev;
+      }
+      return { lat, lng };
+    });
   }, [mapPickTarget]);
 
   const movePickToMyLocation = async () => {
@@ -515,48 +569,64 @@ export const RequestRideScreen = ({ onNavigateToActive }) => {
   const destIsPlaceholder =
     destMode === 'map' ? !destination.trim() : !destination.trim();
 
-  const previewPickupLat =
-    pickupMode === 'gps'
-      ? pickupCoords?.lat
-      : pickupMode === 'map'
-        ? pickupCoords?.lat
-        : pickupCoords?.lat;
-  const previewPickupLng =
-    pickupMode === 'gps'
-      ? pickupCoords?.lng
-      : pickupMode === 'map'
-        ? pickupCoords?.lng
-        : pickupCoords?.lng;
+  const confirmedPickup = confirmedPickupCoords(pickupMode, pickupCoords);
+  const confirmedDest = confirmedDestCoords(destMode, destCoords);
+  const confirmedPickupLat = confirmedPickup?.lat ?? null;
+  const confirmedPickupLng = confirmedPickup?.lng ?? null;
 
-  const staffMapLat =
-    pickupCoords?.lat ?? previewPickupLat ?? staffGps?.latitude ?? null;
-  const staffMapLng =
-    pickupCoords?.lng ?? previewPickupLng ?? staffGps?.longitude ?? null;
+  useEffect(() => {
+    setPreviewDrivingKm(null);
+  }, [confirmedPickupLat, confirmedPickupLng, destCoords?.lat, destCoords?.lng]);
+
+  const liveStaffLat = staffGps?.latitude ?? null;
+  const liveStaffLng = staffGps?.longitude ?? null;
 
   const mapCenterFallback = staffLocationSeed() ?? ETHIOPIA_MAP_CENTER;
 
-  const mapPickupLat = mapPickTarget === 'pickup' ? null : previewPickupLat;
-  const mapPickupLng = mapPickTarget === 'pickup' ? null : previewPickupLng;
+  const mapPickupLat = mapPickTarget === 'pickup' ? null : confirmedPickupLat;
+  const mapPickupLng = mapPickTarget === 'pickup' ? null : confirmedPickupLng;
   const mapDestLat = mapPickTarget === 'destination' ? null : destCoords?.lat;
   const mapDestLng = mapPickTarget === 'destination' ? null : destCoords?.lng;
 
   const pickSeedLat =
     pickPreview?.lat ??
     (mapPickTarget === 'destination'
-      ? destCoords?.lat ?? pickupCoords?.lat ?? staffGps?.latitude ?? mapCenterFallback.lat
-      : pickupCoords?.lat ?? previewPickupLat ?? staffGps?.latitude ?? mapCenterFallback.lat);
+      ? destCoords?.lat ?? confirmedPickupLat ?? liveStaffLat ?? mapCenterFallback.lat
+      : pickupCoords?.lat ?? confirmedPickupLat ?? liveStaffLat ?? mapCenterFallback.lat);
   const pickSeedLng =
     pickPreview?.lng ??
     (mapPickTarget === 'destination'
-      ? destCoords?.lng ?? pickupCoords?.lng ?? staffGps?.longitude ?? mapCenterFallback.lng
-      : pickupCoords?.lng ?? previewPickupLng ?? staffGps?.longitude ?? mapCenterFallback.lng);
+      ? destCoords?.lng ?? confirmedPickupLng ?? liveStaffLng ?? mapCenterFallback.lng
+      : pickupCoords?.lng ?? confirmedPickupLng ?? liveStaffLng ?? mapCenterFallback.lng);
 
   const handleSubmit = async () => {
     let pCoords = pickupCoords;
     let pLabel = pickupLabel.trim();
     let pSrc = pickupSource;
 
-    if (pickupMode === 'gps') {
+    if (pickupMode === 'manual') {
+      if (!pLabel) {
+        Alert.alert('Pickup', 'Enter a pickup description.');
+        return;
+      }
+      pCoords = null;
+      pSrc = 'manual';
+    } else if (pickupMode === 'map' || pickupSource === 'map') {
+      if (!pickupCoords?.lat || !pickupCoords?.lng) {
+        Alert.alert('Pickup', 'Choose your start point on the map.');
+        return;
+      }
+      pCoords = { lat: pickupCoords.lat, lng: pickupCoords.lng };
+      pLabel = pickupLabel.trim() || pLabel;
+      if (!pLabel) {
+        try {
+          pLabel = await reverseGeocode(pCoords.lat, pCoords.lng);
+        } catch {
+          pLabel = `${pCoords.lat.toFixed(5)}, ${pCoords.lng.toFixed(5)}`;
+        }
+      }
+      pSrc = 'map';
+    } else if (pickupMode === 'gps') {
       const allowed = await ensureLocationAccess('your pickup when submitting');
       if (!allowed) return;
       try {
@@ -570,15 +640,6 @@ export const RequestRideScreen = ({ onNavigateToActive }) => {
         Alert.alert('Location', 'Could not read GPS. Choose pickup on the map or enter manually.');
         return;
       }
-    }
-
-    if (pickupMode === 'manual') {
-      if (!pLabel) {
-        Alert.alert('Pickup', 'Enter a pickup description.');
-        return;
-      }
-      pCoords = null;
-      pSrc = 'manual';
     } else if (!pCoords) {
       Alert.alert('Pickup', 'Set your pickup point (GPS or map).');
       return;
@@ -613,12 +674,14 @@ export const RequestRideScreen = ({ onNavigateToActive }) => {
       return;
     }
 
+    const fallbackKm =
+      pCoords && dCoords ? haversineKm(pCoords.lat, pCoords.lng, dCoords.lat, dCoords.lng) : null;
     const mapKm =
-      (pSrc === 'map' || pSrc === 'gps') &&
-      dSrc === 'map' &&
       pCoords &&
-      dCoords
-        ? haversineKm(pCoords.lat, pCoords.lng, dCoords.lat, dCoords.lng)
+      dCoords &&
+      (pSrc === 'map' || pSrc === 'gps') &&
+      (dSrc === 'map' || dSrc === 'gps')
+        ? previewDrivingKm ?? fallbackKm
         : null;
 
     setSubmitting(true);
@@ -669,20 +732,23 @@ export const RequestRideScreen = ({ onNavigateToActive }) => {
   const activePickLat = pickPreview?.lat ?? pickSeedLat;
   const activePickLng = pickPreview?.lng ?? pickSeedLng;
   const mapPickActive = !!mapPickTarget;
+  const MAP_PICK_PEEK_OFFSET = MAP_PICK_PEEK_HEIGHT;
 
   return (
     <RideMapScreen
-      contentKey={mapPickTarget ? `request-pick-${mapPickTarget}` : 'request-form'}
-      layout={mapPickActive ? 'overlay' : 'split'}
-      mapFlex={mapPickActive ? 1 : 0.52}
+      contentKey="staff-request-form"
+      layout="overlay"
+      showMap={mapPickActive}
+      sheetVariant={mapPickActive ? 'mapPick' : 'full'}
       scroll={!mapPickActive}
-      hidePanel={mapPickActive}
+      hidePanel={false}
       banner={mapPickActive ? null : sheetBanner}
       mapOverlayBottom={
         mapPickActive ? (
           <MapPickControls
             kind={mapPickTarget}
             selecting={confirmingPick}
+            sheetBottomOffset={MAP_PICK_PEEK_OFFSET}
             onSelect={() => {
               void confirmMapPick();
             }}
@@ -699,190 +765,197 @@ export const RequestRideScreen = ({ onNavigateToActive }) => {
         ) : null
       }
       map={
-        <TripLiveMap
-          mode="staff"
-          fillContainer
-          showChrome={false}
-          alwaysShow
-          tripStatus="PENDING"
-          pickupLat={mapPickActive && mapPickTarget === 'pickup' ? null : mapPickupLat}
-          pickupLng={mapPickActive && mapPickTarget === 'pickup' ? null : mapPickupLng}
-          destLat={mapPickActive && mapPickTarget === 'destination' ? null : mapDestLat}
-          destLng={mapPickActive && mapPickTarget === 'destination' ? null : mapDestLng}
-          staffLat={staffMapLat}
-          staffLng={staffMapLng}
-          pickMode={mapPickTarget}
-          pickLat={mapPickActive ? activePickLat : null}
-          pickLng={mapPickActive ? activePickLng : null}
-          onMapPick={handleBackgroundMapPick}
-        />
+        mapPickActive ? (
+          <TripLiveMap
+            mode="staff"
+            fillContainer
+            showChrome={false}
+            alwaysShow
+            requestFormPick
+            pickupLocationSource={
+              pickupMode === 'map' || pickupSource === 'map'
+                ? 'map'
+                : pickupMode === 'manual'
+                  ? 'manual'
+                  : 'gps'
+            }
+            stableMapKey={`staff-request-pick-${mapPickTarget}`}
+            tripStatus="PENDING"
+            pickupLat={mapPickupLat}
+            pickupLng={mapPickupLng}
+            destLat={mapPickTarget === 'destination' ? null : mapDestLat}
+            destLng={mapPickTarget === 'destination' ? null : mapDestLng}
+            staffLat={liveStaffLat}
+            staffLng={liveStaffLng}
+            pickMode={mapPickTarget}
+            pickLat={activePickLat}
+            pickLng={activePickLng}
+            onMapPick={handleBackgroundMapPick}
+          />
+        ) : null
       }
     >
-      {!mapPickActive ? (
+      {mapPickActive ? (
+        <View style={styles.mapPickPeek}>
+          <Text style={styles.mapPickPeekTitle}>
+            {mapPickTarget === 'destination' ? 'Choosing destination' : 'Choosing pickup'}
+          </Text>
+          <Text style={styles.mapPickPeekSub}>
+            Map expanded — use the buttons above the bar to confirm or cancel.
+          </Text>
+          <TouchableOpacity style={styles.mapPickPeekBtn} onPress={cancelMapPick} activeOpacity={0.88}>
+            <Ionicons name="arrow-back" size={18} color={colors.primary} />
+            <Text style={styles.mapPickPeekBtnText}>Back to full form</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
         <>
       <View style={styles.header}>
         <Text style={styles.title}>{t('requestTitle')}</Text>
-        <Text style={styles.subtitle}>{t('requestSubtitle')}</Text>
         {ctx ? (
-          <View style={styles.shiftCard}>
-            <Text style={styles.shiftCardTitle}>{ctx.movement_shift_label}</Text>
-            <Text style={styles.shiftCardSub}>
-              {ctx.country?.name || 'Project'} · {ctx.local_time_label}
-            </Text>
-          </View>
-        ) : null}
+          <Text style={styles.subtitle}>
+            {ctx.movement_shift_label} · {ctx.local_time_label}
+          </Text>
+        ) : (
+          <Text style={styles.subtitle}>{t('requestSubtitle')}</Text>
+        )}
       </View>
 
       <View style={styles.formCard}>
         <View style={formUi.sheet}>
-          <FormSectionTitle>ROUTE</FormSectionTitle>
-
-          <RouteField
-            title="Start point"
-            value={
-              pickupMode === 'manual' ? (
-                <ManualAddressInput
-                  kind="pickup"
-                  value={pickupLabel}
-                  onChangeText={setPickupLabel}
-                  placeholder="Starting point (text only)"
-                />
-              ) : pickupMode === 'gps' && loadingGps ? (
-                <Skeleton height={36} width="100%" />
-              ) : (
-                <RouteLine
-                  dotColor={colors.primary}
-                  onPress={
-                    pickupMode === 'map'
-                      ? () => { void openPickupMapPicker(); }
-                      : pickupMode === 'gps'
-                        ? selectMyGpsPickup
-                        : undefined
-                  }
-                >
-                  <View>
-                    {pickupMode === 'gps' && pickupLabel ? (
-                      <Text style={formUi.routeCaption}>My location</Text>
-                    ) : null}
-                    <Text
-                      style={pickupIsPlaceholder ? formUi.routePlaceholder : formUi.routeText}
-                      numberOfLines={3}
-                    >
-                      {pickupDisplay}
-                    </Text>
-                  </View>
-                </RouteLine>
-              )
-            }
-          >
-            <Chip label="My location" active={pickupMode === 'gps'} onPress={selectMyGpsPickup} style={styles.filterChip} />
-            <Chip label="On map" active={pickupMode === 'map'} onPress={() => { void openPickupMapPicker(); }} style={styles.filterChip} />
-            <Chip
-              label="Manual"
-              active={pickupMode === 'manual'}
-              style={styles.filterChip}
-              onPress={() => {
-                setMapPickTarget(null);
-                setPickupMode('manual');
-                setPickupSource('manual');
-                setPickupCoords(null);
-                setPickupLabel('');
-              }}
-            />
-          </RouteField>
-
-          <View style={formUi.softDivider} />
-
-          <RouteField
-            title="Destination"
-            value={
-              destMode === 'manual' ? (
-                <ManualAddressInput
-                  kind="destination"
-                  value={destination}
-                  onChangeText={setDestination}
-                  placeholder="Destination (text only)"
-                />
-              ) : (
-                <RouteLine dotColor={colors.danger} onPress={() => { void openDestMapPicker(); }}>
-                  <Text
-                    style={destIsPlaceholder ? formUi.routePlaceholder : formUi.routeText}
-                    numberOfLines={3}
+          <FormSectionTitle>Route</FormSectionTitle>
+          <View style={formUi.routeCard}>
+            <RouteField
+              title="Pickup"
+              value={
+                pickupMode === 'manual' ? (
+                  <ManualAddressInput
+                    kind="pickup"
+                    value={pickupLabel}
+                    onChangeText={setPickupLabel}
+                    placeholder="Where should we pick you up?"
+                  />
+                ) : pickupMode === 'gps' && loadingGps ? (
+                  <Skeleton height={36} width="100%" />
+                ) : (
+                  <RouteLine
+                    dotColor={colors.primary}
+                    onPress={
+                      pickupMode === 'map'
+                        ? () => { void openPickupMapPicker(); }
+                        : pickupMode === 'gps'
+                          ? selectMyGpsPickup
+                          : undefined
+                    }
                   >
-                    {destDisplay}
-                  </Text>
-                </RouteLine>
-              )
-            }
-          >
-            <Chip label="On map" active={destMode === 'map'} onPress={() => { void openDestMapPicker(); }} style={styles.filterChip} />
-            <Chip
-              label="Manual"
-              active={destMode === 'manual'}
-              style={styles.filterChip}
-              onPress={() => {
-                setMapPickTarget(null);
-                setDestMode('manual');
-                setDestSource('manual');
-                setDestCoords(null);
-                setDestination('');
-              }}
+                    <View>
+                      {pickupMode === 'gps' && pickupLabel ? (
+                        <Text style={formUi.routeCaption}>My location</Text>
+                      ) : null}
+                      <Text
+                        style={pickupIsPlaceholder ? formUi.routePlaceholder : formUi.routeText}
+                        numberOfLines={2}
+                      >
+                        {pickupDisplay}
+                      </Text>
+                    </View>
+                  </RouteLine>
+                )
+              }
             />
-          </RouteField>
 
-          {pickupMode === 'manual' || destMode === 'manual' ? (
-            <Text style={formUi.manualHint}>
-              Text addresses only — no map pin. Trip distance is recorded on the ride.
-            </Text>
-          ) : null}
+            <View style={formUi.routeConnector} />
+
+            <RouteField
+              title="Drop-off"
+              value={
+                destMode === 'manual' ? (
+                  <ManualAddressInput
+                    kind="destination"
+                    value={destination}
+                    onChangeText={setDestination}
+                    placeholder="Where are you going?"
+                  />
+                ) : (
+                  <RouteLine dotColor={colors.danger} onPress={() => { void openDestMapPicker(); }}>
+                    <Text
+                      style={destIsPlaceholder ? formUi.routePlaceholder : formUi.routeText}
+                      numberOfLines={2}
+                    >
+                      {destDisplay}
+                    </Text>
+                  </RouteLine>
+                )
+              }
+            />
+          </View>
+
+          <View style={[formUi.optionBlock, { borderTopWidth: 0, marginTop: 12, paddingTop: 0 }]}>
+            <Text style={formUi.optionHint}>How to set pickup</Text>
+            <View style={formUi.chipRow}>
+              <Chip label="My location" active={pickupMode === 'gps'} onPress={selectMyGpsPickup} style={styles.filterChip} />
+              <Chip label="On map" active={pickupMode === 'map'} onPress={() => { void openPickupMapPicker(); }} style={styles.filterChip} />
+              <Chip
+                label="Type address"
+                active={pickupMode === 'manual'}
+                style={styles.filterChip}
+                onPress={() => {
+                  setMapPickTarget(null);
+                  setPickupMode('manual');
+                  setPickupSource('manual');
+                  setPickupCoords(null);
+                  setPickupLabel('');
+                }}
+              />
+            </View>
+            <Text style={[formUi.optionHint, { marginTop: 12 }]}>How to set drop-off</Text>
+            <View style={formUi.chipRow}>
+              <Chip label="On map" active={destMode === 'map'} onPress={() => { void openDestMapPicker(); }} style={styles.filterChip} />
+              <Chip
+                label="Type address"
+                active={destMode === 'manual'}
+                style={styles.filterChip}
+                onPress={() => {
+                  setMapPickTarget(null);
+                  setDestMode('manual');
+                  setDestSource('manual');
+                  setDestCoords(null);
+                  setDestination('');
+                }}
+              />
+            </View>
+            {pickupMode === 'manual' || destMode === 'manual' ? (
+              <Text style={formUi.manualHint}>
+                Typed addresses have no map pin. Distance is recorded during the ride.
+              </Text>
+            ) : null}
+          </View>
 
           {pickupMode !== 'manual' && destMode !== 'manual' ? (
-            <RequestRoutePreview
-              pickupLat={pickupCoords?.lat}
-              pickupLng={pickupCoords?.lng}
-              destLat={destCoords?.lat}
-              destLng={destCoords?.lng}
-              compact
-            />
-          ) : null}
-
-          <View style={formUi.tripFooter}>
-            <Text style={formUi.tripFooterLabel}>
-              {pickupMode === 'manual' || destMode === 'manual'
-                ? 'Route preview'
-                : 'Route distance (straight-line fallback)'}
-            </Text>
-            <Text style={formUi.tripFooterValue}>
-              {pickupMode === 'manual' || destMode === 'manual'
-                ? 'On trip'
-                : mapDistancePreview()}
-            </Text>
-          </View>
-        </View>
-
-        <View style={formUi.sheet}>
-          <FormSectionTitle>TRIP DETAILS</FormSectionTitle>
-          <FormSelect label="Trip category" inline>
-            <Chip label="Official" active={tripCategory === 'OFFICIAL'} onPress={() => setTripCategory('OFFICIAL')} style={styles.filterChip} />
-            <Chip label="Personal" active={tripCategory === 'PERSONAL'} onPress={() => setTripCategory('PERSONAL')} style={styles.filterChip} />
-          </FormSelect>
-          <FormSelect label={t('passengerCount')} inline>
-            {['1', '2', '4', '6'].map((num) => (
-              <Chip
-                key={num}
-                label={num}
-                active={passengerCount === num}
-                onPress={() => setPassengerCount(num)}
-                minWidth={56}
-                style={styles.filterChip}
+            <View style={formUi.sectionGap}>
+              <RequestRoutePreview
+                pickupLat={confirmedPickupLat}
+                pickupLng={confirmedPickupLng}
+                destLat={confirmedDest?.lat ?? null}
+                destLng={confirmedDest?.lng ?? null}
+                onDrivingDistanceKm={setPreviewDrivingKm}
+                pickupLocationSource={
+                  pickupMode === 'map' || pickupSource === 'map'
+                    ? 'map'
+                    : pickupMode === 'manual'
+                      ? 'manual'
+                      : 'gps'
+                }
+                compact
               />
-            ))}
-          </FormSelect>
+            </View>
+          ) : null}
 
           <View style={formUi.softDivider} />
 
+          <FormSectionTitle>Trip details</FormSectionTitle>
           <Text style={formUi.fieldLabel}>
-            {showPurpose ? 'Time to departure' : 'Departure time'} *
+            {showPurpose ? 'Departure' : 'When do you leave?'} *
           </Text>
           <View style={styles.rowInputs}>
             <FormTextField
@@ -901,7 +974,7 @@ export const RequestRideScreen = ({ onNavigateToActive }) => {
 
           {(ctxLoading || showPurpose) ? (
             <>
-              <Text style={formUi.fieldLabel}>Purpose</Text>
+              <Text style={formUi.fieldLabel}>Purpose *</Text>
               <FormTextField
                 value={purpose}
                 onChangeText={setPurpose}
@@ -911,7 +984,7 @@ export const RequestRideScreen = ({ onNavigateToActive }) => {
           ) : null}
 
           {showDropoffWait ? (
-            <FormSelect label="Drop-off or wait *" inline>
+            <FormSelect label="At destination *" inline>
               {(ctx?.dropoff_wait_options || [
                 { value: 'DROP_OFF', label: 'Drop-off' },
                 { value: 'WAIT', label: 'Wait' },
@@ -928,24 +1001,61 @@ export const RequestRideScreen = ({ onNavigateToActive }) => {
             </FormSelect>
           ) : null}
 
-          <Text style={formUi.fieldLabel}>{t('cargoNotes')}</Text>
-          <FormTextField
-            placeholder={t('cargoPlaceholder')}
-            value={cargoNotes}
-            onChangeText={setCargoNotes}
-            multiline
-          />
-        </View>
+          <TouchableOpacity
+            style={formUi.expandLink}
+            onPress={() => setShowTripOptions((v) => !v)}
+            activeOpacity={0.85}
+          >
+            <Text style={formUi.expandLinkText}>
+              {showTripOptions ? 'Hide trip options' : 'Trip options (category, passengers, notes)'}
+            </Text>
+            <Ionicons
+              name={showTripOptions ? 'chevron-up' : 'chevron-down'}
+              size={16}
+              color={colors.primary}
+            />
+          </TouchableOpacity>
 
-        <LoadingButton
-          onPress={handleSubmit}
-          loading={submitting}
-          loadingLabel={t('submitting') || 'Submitting…'}
-          label={t('submitRequestBtn')}
-        />
+          {showTripOptions ? (
+            <>
+              <FormSelect label="Trip category" inline>
+                <Chip label="Official" active={tripCategory === 'OFFICIAL'} onPress={() => setTripCategory('OFFICIAL')} style={styles.filterChip} />
+                <Chip label="Personal" active={tripCategory === 'PERSONAL'} onPress={() => setTripCategory('PERSONAL')} style={styles.filterChip} />
+              </FormSelect>
+              <FormSelect label={t('passengerCount')} inline>
+                {['1', '2', '4', '6'].map((num) => (
+                  <Chip
+                    key={num}
+                    label={num}
+                    active={passengerCount === num}
+                    onPress={() => setPassengerCount(num)}
+                    minWidth={56}
+                    style={styles.filterChip}
+                  />
+                ))}
+              </FormSelect>
+              <Text style={formUi.fieldLabel}>{t('cargoNotes')}</Text>
+              <FormTextField
+                placeholder={t('cargoPlaceholder')}
+                value={cargoNotes}
+                onChangeText={setCargoNotes}
+                multiline
+              />
+            </>
+          ) : null}
+
+          <View style={{ marginTop: 8 }}>
+            <LoadingButton
+              onPress={handleSubmit}
+              loading={submitting}
+              loadingLabel={t('submitting') || 'Submitting…'}
+              label={t('submitRequestBtn')}
+            />
+          </View>
+        </View>
       </View>
         </>
-      ) : null}
+      )}
     </RideMapScreen>
   );
 };
@@ -980,7 +1090,35 @@ const styles = StyleSheet.create({
     marginTop: 4,
     fontWeight: '600',
   },
-  formCard: { paddingVertical: 2 },
+  formCard: { paddingVertical: 2, paddingBottom: 8 },
+  mapPickPeek: {
+    paddingVertical: 4,
+    gap: 6,
+  },
+  mapPickPeekTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: colors.textPrimary,
+  },
+  mapPickPeekSub: {
+    fontSize: 11,
+    color: colors.textMuted,
+    lineHeight: 16,
+  },
+  mapPickPeekBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+    alignSelf: 'flex-start',
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+  },
+  mapPickPeekBtnText: {
+    color: colors.primary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
   filterChip: { marginBottom: 0 },
   rowInputs: { flexDirection: 'row', gap: 8, marginBottom: 4 },
   flexInput: { flex: 1, marginBottom: 0 },

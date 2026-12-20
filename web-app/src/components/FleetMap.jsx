@@ -20,6 +20,12 @@ import {
   shouldShowMovementCenterPickupPin,
 } from '../utils/tripLocationRules.js';
 import { getOsmLeafletTileOptions } from '../utils/mapTiles.js';
+import {
+  createGreenPersonIcon,
+  createPickupIconForSource,
+  createRedDestPinIcon,
+  normalizePickupSource,
+} from '../utils/tripPersonMarkerIcons.js';
 
 function MapFitBounds({ points, maxZoom = 15, padding = 0.2, enabled = true }) {
   const map = useMap();
@@ -685,10 +691,24 @@ function FleetMapInner({
 
         {/* Request Pickup Pin */}
         {pickupCoords && (
-          <Marker position={pickupCoords} icon={createTripStaffIcon()} zIndexOffset={600}>
+          <Marker
+            position={pickupCoords}
+            icon={
+              normalizePickupSource(selectedRequest) === 'map'
+                ? createGreenPersonIcon()
+                : createPickupIconForSource(selectedRequest?.pickup_location_source)
+            }
+            zIndexOffset={600}
+          >
             <Popup>
               <div className="p-1 text-xs text-slate-900">
-                <div className="font-bold text-brand-600">Staff location (pickup)</div>
+                <div
+                  className={`font-bold ${normalizePickupSource(selectedRequest) === 'map' ? 'text-emerald-700' : 'text-blue-700'}`}
+                >
+                  {normalizePickupSource(selectedRequest) === 'map'
+                    ? 'Start (chosen on map)'
+                    : 'Staff location (pickup)'}
+                </div>
                 <div>{selectedRequest.pickup_address}</div>
                 {selectedRequest.staff?.full_name && (
                   <div className="mt-1 text-slate-600">{selectedRequest.staff.full_name}</div>
@@ -700,7 +720,7 @@ function FleetMapInner({
 
         {/* Request Destination Pin */}
         {destCoords && (
-          <Marker position={destCoords} icon={createTripDestinationIcon()} zIndexOffset={550}>
+          <Marker position={destCoords} icon={createRedDestPinIcon()} zIndexOffset={550}>
             <Popup>
               <div className="p-1 text-xs text-slate-900">
                 <div className="font-bold text-emerald-600">Destination</div>
@@ -710,7 +730,7 @@ function FleetMapInner({
           </Marker>
         )}
 
-        {/* Mapbox driving route (or straight polyline fallback) */}
+        {/* Mapbox driving route (road network — same as mobile) */}
         {pickupCoords && destCoords && showPlanRoute && (
           <Polyline
             positions={planRouteCoords}
@@ -733,6 +753,29 @@ function FleetMapInner({
         )}
       </MapContainer>
       )}
+
+      {mapConfigReady && !mapboxTiles && (
+        <div className="absolute top-3 left-3 right-3 z-[1000] rounded-xl border border-amber-300 bg-amber-50/95 px-3 py-2 text-[11px] text-amber-950 shadow-lg">
+          <span className="font-bold">Map quality reduced</span>
+          {' — '}
+          Using OpenStreetMap fallback. Add{' '}
+          <span className="font-mono font-semibold">MAPBOX_ACCESS_TOKEN</span> (pk. token) on{' '}
+          <span className="font-semibold">Render</span> and redeploy the API, or set{' '}
+          <span className="font-mono font-semibold">VITE_MAPBOX_ACCESS_TOKEN</span> on Vercel for the same
+          Mapbox Streets map as the mobile app.
+        </div>
+      )}
+
+      {mapConfigReady &&
+        mapboxTiles &&
+        planRouteEnabled &&
+        !routesLoading &&
+        !routeMeta?.planKm && (
+          <div className="absolute top-14 left-3 right-3 z-[1000] rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-[11px] text-slate-700 shadow-lg">
+            Road route unavailable for this trip — check pickup/destination coordinates or Mapbox token on the
+            server.
+          </div>
+        )}
 
       {planRouteEnabled && routesLoading && (
         <div className="absolute bottom-14 left-3 z-[1000] glass-panel px-3 py-1.5 rounded-lg text-[11px] text-slate-600 shadow-md">

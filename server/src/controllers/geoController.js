@@ -7,11 +7,15 @@ import { mapboxDrivingRouteLeaflet } from '../utils/mapboxClient.js';
 export async function getPublicClientConfig(req, res) {
   const raw = String(config.mapboxAccessToken || '').trim();
   const mapboxPublicToken = raw.startsWith('pk.') ? raw : '';
+  const mapboxStyle = process.env.MAPBOX_STYLE || 'mapbox/streets-v12';
+  res.set('Cache-Control', 'public, max-age=300');
   res.json({
     success: true,
     data: {
       mapboxPublicToken,
-      mapboxStyle: process.env.MAPBOX_STYLE || 'mapbox/streets-v12',
+      mapboxStyle,
+      mapboxConfigured: Boolean(mapboxPublicToken),
+      routesConfigured: Boolean(mapboxPublicToken),
     },
   });
 }

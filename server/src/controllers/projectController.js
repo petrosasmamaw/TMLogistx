@@ -281,7 +281,7 @@ export async function assignMasterPerson(req, res, next) {
 
     res.json({
       success: true,
-      message: `Master Person '${user.full_name}' assigned to project '${project.name}'`,
+      message: `Country Director '${user.full_name}' assigned to project '${project.name}'`,
       data: {
         project: enrichProject(store, project),
         user: {

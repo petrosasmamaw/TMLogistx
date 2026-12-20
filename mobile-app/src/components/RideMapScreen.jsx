@@ -25,6 +25,8 @@ export default function RideMapScreen({
   mapOverlayTop = null,
   mapOverlayBottom = null,
   hidePanel = false,
+  /** When false, form-only background (no live map under the sheet). */
+  showMap = true,
 }) {
   const insets = useSafeAreaInsets();
   const { height: winH } = useWindowDimensions();
@@ -53,8 +55,14 @@ export default function RideMapScreen({
 
   if (layout === 'overlay') {
     return (
-      <View style={[styles.root, styles.rootOverlay]}>
-        {mapBlock}
+      <View
+        style={[
+          styles.root,
+          styles.rootOverlay,
+          !showMap && { backgroundColor: colors.bgPrimary },
+        ]}
+      >
+        {showMap ? mapBlock : null}
         {!hidePanel ? (
           <BottomSheet
             variant={sheetVariant}

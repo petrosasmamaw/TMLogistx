@@ -51,6 +51,11 @@ export default function TripLiveMap({
   pickLng = null,
   onMapPick,
   trip = null,
+  /** Staff request flow: B&W you, black pickup, blue pick pin / destination */
+  requestFormPick = false,
+  pickupLocationSource = null,
+  /** Avoid WebView/iframe remount on every coordinate tick */
+  stableMapKey = null,
 }) {
   const ADDIS_LAT = 9.0192;
   const ADDIS_LNG = 38.7525;
@@ -189,11 +194,12 @@ export default function TripLiveMap({
     destLat != null ? Number(destLat).toFixed(5) : '',
     destLng != null ? Number(destLng).toFixed(5) : '',
   ].join('|');
+  const htmlRemountKey = stableMapKey ?? mapKey;
 
   useEffect(() => {
     htmlReadyRef.current = false;
     setMapReady(false);
-  }, [mapKey]);
+  }, [htmlRemountKey]);
 
   const buildInputsRef = useRef(null);
   const mapInputs = {
@@ -221,6 +227,11 @@ export default function TripLiveMap({
     initialPickMode: pickMode || null,
     initialPickLat: pickMode ? pickLat : null,
     initialPickLng: pickMode ? pickLng : null,
+    requestFormPick,
+    pickupLocationSource:
+      pickupLocationSource ??
+      trip?.pickup_location_source ??
+      (requestFormPick ? 'gps' : 'gps'),
   };
   buildInputsRef.current = mapInputs;
 
@@ -228,7 +239,7 @@ export default function TripLiveMap({
     if (!markersReady) return '<!DOCTYPE html><html><body style="background:#dfe7e2"></body></html>';
     return buildTripMapHtml(mapInputs);
   }, [
-    mapKey,
+    htmlRemountKey,
     driverIconResolved,
     staffIconResolved,
     destIconResolved,
@@ -236,6 +247,9 @@ export default function TripLiveMap({
     tripPhase,
     navMeta.title,
     mode,
+    requestFormPick,
+    pickupLocationSource,
+    trip?.pickup_location_source,
     planRouteCoords,
   ]);
 
@@ -299,6 +313,8 @@ export default function TripLiveMap({
       pickMode: pickMode || null,
       pickLat: pickLat ?? null,
       pickLng: pickLng ?? null,
+      pickupLocationSource:
+        pickupLocationSource ?? trip?.pickup_location_source ?? 'gps',
     };
     lastPayloadRef.current = payload;
     sendToMap(payload);
@@ -323,18 +339,20 @@ export default function TripLiveMap({
   useEffect(() => {
     if (!pickMode) return undefined;
     const invalidate = () => {
-      if (Platform.OS === 'web') return;
+      if (Platform.OS === 'web') {
+        const host = typeof document !== 'undefined' ? document.getElementById(mapHostId) : null;
+        host?.querySelector('iframe')?.contentWindow?.postMessage({ type: 'TRIP_MAP_INVALIDATE' }, '*');
+        return;
+      }
       webviewRef.current?.injectJavaScript(
         'window.__invalidateTripMap && window.__invalidateTripMap(); true;'
       );
     };
-    const t1 = setTimeout(invalidate, 150);
-    const t2 = setTimeout(invalidate, 450);
+    const t1 = setTimeout(invalidate, 200);
     return () => {
       clearTimeout(t1);
-      clearTimeout(t2);
     };
-  }, [pickMode]);
+  }, [pickMode, mapHostId]);
 
   const mapHeight = fullBleed ? undefined : height;
   const chrome = showChrome && !fullBleed;
@@ -388,7 +406,7 @@ export default function TripLiveMap({
         ) : (
           <WebView
             ref={webviewRef}
-            key={mapKey}
+            key={htmlRemountKey}
             originWhitelist={['*']}
             allowFileAccess
             allowFileAccessFromFileURLs

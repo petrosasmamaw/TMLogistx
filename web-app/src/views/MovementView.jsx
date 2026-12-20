@@ -4,8 +4,6 @@ import {
   fetchRequests,
   fetchRecommendations,
   assignVehicle,
-  assignExternal,
-  authorizeExternal,
   reassignTrip,
   cancelTripAssignment,
   selectRequest,
@@ -34,23 +32,18 @@ import {
   User,
   DollarSign,
   Send,
-  Zap,
   RotateCcw,
   Sliders,
   XCircle,
   ShieldAlert
 } from 'lucide-react';
-import {
-  countExternalRidesForDashboard,
-  matchesExternalRideFilter,
-  externalRideStatusLabel,
-  isExternalRideRequest
-} from '../utils/rideHelpers.js';
 import { PROJECT_REQUEST_UPSERT } from '../utils/mergeRequests.js';
 import {
   getMovementCenterCoordinationNote,
   isPickupManual,
 } from '../utils/tripLocationRules.js';
+import FleetWorkersPanel from '../components/logistics/FleetWorkersPanel.jsx';
+import MovementVehiclesPanel from '../components/fleet/MovementVehiclesPanel.jsx';
 
 export default function MovementView() {
   const { section: activeTab } = usePortalNav();
@@ -66,8 +59,6 @@ export default function MovementView() {
   const { mapView: projectMapView } = useProjectMapFocus(activeProject);
 
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [showExternalModal, setShowExternalModal] = useState(false);
-  const [showUberDispatchModal, setShowUberDispatchModal] = useState(false);
   const [showReassignModal, setShowReassignModal] = useState(false);
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [assignSaving, setAssignSaving] = useState(false);
@@ -77,25 +68,6 @@ export default function MovementView() {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 4000);
   };
-
-  // Forms
-  const [externalForm, setExternalForm] = useState({
-    provider_name: 'RIDE Transportation (Addis)',
-    fare_amount: '',
-    currency: 'ETB',
-    reason: 'Internal fleet fully committed to field mission',
-    receipt_url: 'https://placehold.co/600x400/png?text=RIDE+Receipt'
-  });
-
-  const [uberDispatchForm, setUberDispatchForm] = useState({
-    provider: 'RIDE (8294)',
-    driver_name: '',
-    driver_phone: '',
-    plate_number: '',
-    vehicle_model: 'Toyota Vitz / Corolla',
-    booking_ref: '',
-    notes: 'Coordinator booked taxi due to internal fleet unavailability'
-  });
 
   const [reassignForm, setReassignForm] = useState({
     vehicle_id: '',
@@ -202,43 +174,6 @@ export default function MovementView() {
   const availableVehicles = (vehicles || []).filter((v) => v.operational_status === 'AVAILABLE');
   const availableDrivers = (drivers || []).filter((d) => d.availability_status === 'AVAILABLE');
 
-  const openUberDispatch = () => {
-    setUberDispatchForm({
-      provider: 'RIDE (8294)',
-      driver_name: '',
-      driver_phone: '',
-      plate_number: '',
-      vehicle_model: 'Toyota Vitz / Corolla',
-      booking_ref: `BK-${Math.floor(10000 + Math.random() * 90000)}`,
-      notes: 'Dispatched by Logistics Coordinator'
-    });
-    setShowUberDispatchModal(true);
-  };
-
-  const handleConfirmUberDispatch = async (e) => {
-    e.preventDefault();
-    if (!selectedRequest) return;
-    try {
-      await dispatch(authorizeExternal({
-        request_id: selectedRequest.id,
-        provider: uberDispatchForm.provider,
-        notes: uberDispatchForm.notes,
-        coordinator_booked: true,
-        driver_name: uberDispatchForm.driver_name,
-        driver_phone: uberDispatchForm.driver_phone,
-        plate_number: uberDispatchForm.plate_number,
-        vehicle_model: uberDispatchForm.vehicle_model,
-        booking_ref: uberDispatchForm.booking_ref
-      })).unwrap();
-
-      setShowUberDispatchModal(false);
-      showToast(`External ride booked and dispatched to staff mobile app!`);
-      dispatch(fetchRequests({ silent: true }));
-    } catch (err) {
-      alert(`Uber dispatch failed: ${err.message || err}`);
-    }
-  };
-
   const openReassignModal = () => {
     if (!selectedRequest || !selectedRequest.assignment) return;
     setReassignForm({
@@ -288,28 +223,32 @@ export default function MovementView() {
     }
   };
 
-  const handleExternalSubmit = async (e) => {
-    e.preventDefault();
-    if (!selectedRequest || !externalForm.fare_amount) return;
-    try {
-      await dispatch(assignExternal({
-        request_id: selectedRequest.id,
-        ...externalForm
-      })).unwrap();
-
-      setShowExternalModal(false);
-      showToast(`Alternative transport (${externalForm.provider_name}) confirmed!`);
-      dispatch(fetchRequests({ silent: true }));
-    } catch (err) {
-      alert(`External dispatch failed: ${err.message}`);
-    }
-  };
-
   const filteredRequests = requests.filter((r) => {
     if (statusFilter === 'ALL') return true;
-    if (statusFilter === 'EXTERNAL_AUTHORIZED') return matchesExternalRideFilter(r);
     return r.status === statusFilter;
   });
+
+  if (activeTab === 'vehicles') {
+    return (
+      <MovementVehiclesPanel
+        projectId={movementProjectId}
+        projectName={activeProject?.name}
+      />
+    );
+  }
+
+  if (activeTab === 'workers') {
+    return (
+      <div className="portal-page">
+        <AdminSectionHeader
+          icon={User}
+          title="Staff & drivers"
+          subtitle="Create mobile app logins for staff and drivers on your project. Register fleet under Vehicles."
+        />
+        <FleetWorkersPanel onDriversChanged={() => dispatch(fetchDrivers())} />
+      </div>
+    );
+  }
 
   if (activeTab === 'map') {
     return (
@@ -378,14 +317,13 @@ export default function MovementView() {
       <AdminSectionHeader
         icon={Compass}
         title="Dispatch console"
-        subtitle="Assign cars and drivers to trips (no vehicle or driver registration here — Logistics Coordinator manages fleet)."
+        subtitle="Assign fleet to trips. Register staff and drivers under Staff & drivers; register new vehicles under Vehicles."
       />
 
       <div className="portal-stat-strip">
         <AdminStatCard icon={Clock} label="All requests" value={requests.length} tone="brand" active={statusFilter === 'ALL'} onClick={() => setStatusFilter('ALL')} />
         <AdminStatCard icon={Clock} label="Pending" value={requests.filter((r) => r.status === 'PENDING').length} tone="amber" active={statusFilter === 'PENDING'} onClick={() => setStatusFilter('PENDING')} />
         <AdminStatCard icon={Car} label="Assigned" value={requests.filter((r) => r.status === 'ASSIGNED').length} tone="blue" active={statusFilter === 'ASSIGNED'} onClick={() => setStatusFilter('ASSIGNED')} />
-        <AdminStatCard icon={Zap} label="Uber / RIDE" value={countExternalRidesForDashboard(requests)} tone="rose" active={statusFilter === 'EXTERNAL_AUTHORIZED'} onClick={() => setStatusFilter('EXTERNAL_AUTHORIZED')} />
         <AdminStatCard icon={Navigation} label="In transit" value={requests.filter((r) => r.status === 'IN_TRANSIT').length} tone="purple" active={statusFilter === 'IN_TRANSIT'} onClick={() => setStatusFilter('IN_TRANSIT')} />
         <AdminStatCard icon={CheckCircle} label="Completed" value={requests.filter((r) => r.status === 'COMPLETED').length} tone="emerald" active={statusFilter === 'COMPLETED'} onClick={() => setStatusFilter('COMPLETED')} />
       </div>
@@ -433,13 +371,11 @@ export default function MovementView() {
                       <span className={`status-dot shrink-0 ${
                         req.status === 'PENDING'
                           ? 'status-live-text'
-                          : isExternalRideRequest(req)
-                          ? 'status-ext'
                           : req.status === 'ASSIGNED' || req.status === 'IN_TRANSIT'
                           ? 'text-brand-600'
                           : 'text-mute'
                       }`}>
-                        {isExternalRideRequest(req) ? externalRideStatusLabel(req) : req.status}
+                        {req.status}
                       </span>
                     </div>
                     <p className="text-[13px] text-mute truncate text-left mb-2">
@@ -495,16 +431,6 @@ export default function MovementView() {
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    {selectedRequest.status === 'PENDING' && (
-                      <button
-                        onClick={openUberDispatch}
-                        className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-brand-600/20"
-                      >
-                        <Zap className="w-3.5 h-3.5" /> Dispatch Uber / RIDE
-                      </button>
-                    )}
-                  </div>
                 </div>
 
                 {/* Personal Trip Warning */}
@@ -559,69 +485,6 @@ export default function MovementView() {
                   </div>
                 ) : null}
               </div>
-
-              {/* Status Notice: Authorized for Uber/RIDE */}
-              {isExternalRideRequest(selectedRequest) &&
-                ['EXTERNAL_AUTHORIZED', 'IN_TRANSIT'].includes(selectedRequest.status) && (
-                <div className="glass-panel p-4 rounded-2xl border border-amber-200 bg-amber-50 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-amber-800 flex items-center gap-1.5">
-                      <Zap className="w-4 h-4 text-amber-700" /> Alternative Transport Dispatched ({selectedRequest.external_provider || 'Uber / RIDE'})
-                    </span>
-                    <span className="badge-available">Dispatched to Staff</span>
-                  </div>
-                  {selectedRequest.external_driver_name ? (
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs pt-1 border-t border-amber-200">
-                      <div>
-                        <span className="text-slate-400 block">Taxi Driver</span>
-                        <strong className="text-slate-900">{selectedRequest.external_driver_name}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-400 block">Driver Phone</span>
-                        <strong className="text-slate-800 font-mono">{selectedRequest.external_driver_phone || '-'}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-400 block">Taxi Plate</span>
-                        <strong className="text-slate-800 font-mono">{selectedRequest.external_vehicle_plate}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-400 block">Booking Ref</span>
-                        <strong className="text-amber-800 font-mono">{selectedRequest.external_booking_ref || '-'}</strong>
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-slate-700">
-                      Dispatched to staff member ({selectedRequest.staff?.full_name}). Staff starts the ride on their mobile app and distance is tracked in real-time.
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* Status Notice: Completed via External Transport */}
-              {selectedRequest.status === 'COMPLETED' && selectedRequest.external_cost && (
-                <div className="glass-panel p-4 rounded-2xl border border-emerald-500/50 bg-emerald-950/20 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-emerald-800 flex items-center gap-1.5">
-                      <CheckCircle className="w-4 h-4 text-emerald-600" /> Completed via External Transport
-                    </span>
-                    <span className="badge-completed">Completed</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 text-xs pt-1">
-                    <div>
-                      <span className="text-slate-400 block">Service</span>
-                      <strong className="text-slate-900">{selectedRequest.external_provider || 'Uber / RIDE'}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-400 block">Traveled Distance</span>
-                      <strong className="text-slate-800 font-mono">{selectedRequest.external_distance_km ? `${selectedRequest.external_distance_km} km` : '-'}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-400 block">Fare Paid</span>
-                      <strong className="text-amber-700 font-bold">{selectedRequest.external_cost} {selectedRequest.external_currency || 'ETB'}</strong>
-                    </div>
-                  </div>
-                </div>
-              )}
 
               {/* Already Assigned Details with Reassign & Cancel Buttons */}
               {selectedRequest.status === 'ASSIGNED' && selectedRequest.assignment && (
@@ -683,15 +546,8 @@ export default function MovementView() {
                   >
                     <Car className="w-4 h-4" /> Assign car &amp; driver
                   </button>
-                  <button
-                    type="button"
-                    onClick={openUberDispatch}
-                    className="px-4 py-2.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold flex items-center gap-2"
-                  >
-                    <Zap className="w-4 h-4" /> Book Uber / RIDE
-                  </button>
                   <p className="text-[11px] text-slate-500 w-full">
-                    Staff ride stays <strong>pending</strong> until you assign a fleet car and driver, or dispatch external taxi.
+                    Staff ride stays <strong>pending</strong> until you assign a fleet car and driver.
                   </p>
                 </div>
               )}
@@ -721,14 +577,8 @@ export default function MovementView() {
                         No Internal Fleet Vehicles Available for Requested Shift
                       </div>
                       <p className="text-xs text-slate-700 max-w-md mx-auto">
-                        Internal vehicles are either busy, in repair/accident, or assigned to conflicting operating shifts. Dispatch Uber / RIDE for this staff member directly.
+                        Vehicles may be busy, in repair, or on another shift. Free a car, register more fleet under Vehicles, or ask Logistics to update availability.
                       </p>
-                      <button
-                        onClick={openUberDispatch}
-                        className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white font-extrabold rounded-xl text-xs flex items-center justify-center gap-2 mx-auto shadow-lg shadow-brand-600/30 transition-all"
-                      >
-                        <Zap className="w-4 h-4" /> Book & Dispatch Uber / RIDE
-                      </button>
                     </div>
                   ) : recommendations?.recommendations?.length > 0 ? (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -828,7 +678,7 @@ export default function MovementView() {
                   required
                   value={assignForm.vehicle_id}
                   onChange={(e) => setAssignForm({ ...assignForm, vehicle_id: e.target.value })}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-slate-900"
+                  className="portal-field"
                 >
                   <option value="">Select car…</option>
                   {availableVehicles.map((v) => (
@@ -844,7 +694,7 @@ export default function MovementView() {
                   required
                   value={assignForm.driver_id}
                   onChange={(e) => setAssignForm({ ...assignForm, driver_id: e.target.value })}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-slate-900"
+                  className="portal-field"
                 >
                   <option value="">Select driver…</option>
                   {availableDrivers.map((d) => (
@@ -861,7 +711,7 @@ export default function MovementView() {
                   type="text"
                   value={assignForm.notes}
                   onChange={(e) => setAssignForm({ ...assignForm, notes: e.target.value })}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-slate-800"
+                  className="portal-field"
                   placeholder="Optional dispatch note"
                 />
               </div>
@@ -886,122 +736,6 @@ export default function MovementView() {
         </div>
       )}
 
-      {/* Modal: Coordinator Dispatches Uber / RIDE */}
-      {showUberDispatchModal && (
-        <div className="portal-modal-backdrop fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="glass-panel p-6 rounded-2xl w-full max-w-md border border-amber-200 space-y-4">
-            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Zap className="w-5 h-5 text-amber-700" /> Book & Dispatch External Taxi (Uber / RIDE)
-            </h3>
-            <p className="text-xs text-slate-400">
-              The Coordinator books the taxi directly and inputs details. These details are instantly rendered on the staff mobile app so they know which car is coming!
-            </p>
-            <form onSubmit={handleConfirmUberDispatch} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-slate-700 block mb-1 font-medium">Provider</label>
-                  <select
-                    value={uberDispatchForm.provider}
-                    onChange={e => setUberDispatchForm({ ...uberDispatchForm, provider: e.target.value })}
-                    className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white font-medium"
-                  >
-                    <option value="RIDE (8294)">RIDE (8294)</option>
-                    <option value="Feres Taxi">Feres Taxi</option>
-                    <option value="Uber Addis">Uber Addis</option>
-                    <option value="Taxiye">Taxiye</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-slate-700 block mb-1 font-medium">Booking / Trip Ref</label>
-                  <input
-                    type="text"
-                    value={uberDispatchForm.booking_ref}
-                    onChange={e => setUberDispatchForm({ ...uberDispatchForm, booking_ref: e.target.value })}
-                    className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-slate-800 font-mono"
-                    placeholder="e.g. BK-89421"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-slate-700 block mb-1 font-medium">Taxi Driver Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={uberDispatchForm.driver_name}
-                    onChange={e => setUberDispatchForm({ ...uberDispatchForm, driver_name: e.target.value })}
-                    className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white"
-                    placeholder="e.g. Dawit Tadesse"
-                  />
-                </div>
-                <div>
-                  <label className="text-slate-700 block mb-1 font-medium">Driver Phone Number</label>
-                  <input
-                    type="tel"
-                    required
-                    value={uberDispatchForm.driver_phone}
-                    onChange={e => setUberDispatchForm({ ...uberDispatchForm, driver_phone: e.target.value })}
-                    className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-slate-800 font-mono"
-                    placeholder="e.g. +251 91 123 4567"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-slate-700 block mb-1 font-medium">Taxi Plate Number</label>
-                  <input
-                    type="text"
-                    required
-                    value={uberDispatchForm.plate_number}
-                    onChange={e => setUberDispatchForm({ ...uberDispatchForm, plate_number: e.target.value })}
-                    className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-slate-800 font-mono uppercase"
-                    placeholder="e.g. AA-2-B44123"
-                  />
-                </div>
-                <div>
-                  <label className="text-slate-700 block mb-1 font-medium">Car Make & Model</label>
-                  <input
-                    type="text"
-                    value={uberDispatchForm.vehicle_model}
-                    onChange={e => setUberDispatchForm({ ...uberDispatchForm, vehicle_model: e.target.value })}
-                    className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white"
-                    placeholder="e.g. Toyota Vitz (Silver)"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-slate-700 block mb-1 font-medium">Instructions / Notes</label>
-                <input
-                  type="text"
-                  value={uberDispatchForm.notes}
-                  onChange={e => setUberDispatchForm({ ...uberDispatchForm, notes: e.target.value })}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowUberDispatchModal(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-semibold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold"
-                >
-                  Send Taxi to Staff
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {/* Modal: Reassign Vehicle / Driver */}
       {showReassignModal && (
         <div className="portal-modal-backdrop fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -1018,7 +752,7 @@ export default function MovementView() {
                 <select
                   value={reassignForm.vehicle_id}
                   onChange={e => setReassignForm({ ...reassignForm, vehicle_id: e.target.value })}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-slate-800 font-mono"
+                  className="portal-field font-mono"
                 >
                   <option value="">Keep currently assigned vehicle</option>
                   {vehicles.map(v => (
@@ -1034,7 +768,7 @@ export default function MovementView() {
                 <select
                   value={reassignForm.driver_id}
                   onChange={e => setReassignForm({ ...reassignForm, driver_id: e.target.value })}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white font-medium"
+                  className="portal-field font-medium"
                 >
                   <option value="">Keep currently assigned driver</option>
                   {drivers.map(d => (
@@ -1052,7 +786,7 @@ export default function MovementView() {
                   required
                   value={reassignForm.reason}
                   onChange={e => setReassignForm({ ...reassignForm, reason: e.target.value })}
-                  className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-white"
+                  className="portal-field"
                 />
               </div>
 

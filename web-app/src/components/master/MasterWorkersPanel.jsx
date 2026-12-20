@@ -14,12 +14,7 @@ import {
   normalizeDriverShiftType
 } from '../../constants/driverShifts.js';
 
-const WORKER_ROLES = [
-  'LOGISTICS_COORDINATOR',
-  'MOVEMENT_CENTER',
-  'STAFF',
-  'DRIVER'
-];
+const WORKER_ROLES = ['LOGISTICS_COORDINATOR', 'MOVEMENT_CENTER'];
 
 function normalizeWorkerRole(role) {
   if (role === 'MOVEMENT_OFFICER') return 'MOVEMENT_CENTER';
@@ -40,7 +35,7 @@ export default function MasterWorkersPanel() {
   const [editingWorker, setEditingWorker] = useState(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [workerForm, setWorkerForm] = useState({
-    role: 'STAFF',
+    role: 'LOGISTICS_COORDINATOR',
     full_name: '',
     email: '',
     password: '',
@@ -50,7 +45,7 @@ export default function MasterWorkersPanel() {
   });
   const [workerAvatarPreview, setWorkerAvatarPreview] = useState(null);
   const [editForm, setEditForm] = useState({
-    role: 'STAFF',
+    role: 'LOGISTICS_COORDINATOR',
     full_name: '',
     phone_number: '',
     password: '',
@@ -129,7 +124,7 @@ export default function MasterWorkersPanel() {
       await apiRequest('/users', { method: 'POST', body });
       setShowWorkerModal(false);
       setWorkerForm({
-        role: 'STAFF',
+        role: 'LOGISTICS_COORDINATOR',
         full_name: '',
         email: '',
         password: '',
@@ -151,7 +146,7 @@ export default function MasterWorkersPanel() {
     const role = normalizeWorkerRole(w.role);
     setEditingWorker(w);
     setEditForm({
-      role: WORKER_ROLES.includes(role) ? role : 'STAFF',
+      role: WORKER_ROLES.includes(role) ? role : 'LOGISTICS_COORDINATOR',
       full_name: w.full_name || '',
       phone_number: w.phone_number || '',
       password: '',
@@ -216,7 +211,7 @@ export default function MasterWorkersPanel() {
       <AdminSectionHeader
         icon={Users}
         title="Project workers"
-        subtitle={`Register staff mobile accounts, drivers, coordinators, and movement officers for ${activeProject?.name || 'this project'} (staff registration is only here — not Logistics Coordinator). City: ${activeProject?.city || '—'}`}
+        subtitle={`Add Logistics Coordinator and Movement Center accounts for ${activeProject?.name || 'this project'}. Staff and driver mobile logins are registered in Movement Center. City: ${activeProject?.city || '—'}`}
         actions={
           <button
             type="button"
@@ -279,13 +274,17 @@ export default function MasterWorkersPanel() {
                           : '—'}
                     </td>
                     <td className="p-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openEdit(w)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-brand-700 bg-brand-50 border border-brand-200 rounded-lg"
-                      >
-                        <Pencil className="w-3 h-3" /> Edit
-                      </button>
+                      {WORKER_ROLES.includes(normalizeWorkerRole(w.role)) ? (
+                        <button
+                          type="button"
+                          onClick={() => openEdit(w)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-brand-700 bg-brand-50 border border-brand-200 rounded-lg"
+                        >
+                          <Pencil className="w-3 h-3" /> Edit
+                        </button>
+                      ) : (
+                        <span className="text-[10px] text-slate-400 font-medium">Movement Center</span>
+                      )}
                     </td>
                   </tr>
                 );
@@ -318,8 +317,6 @@ export default function MasterWorkersPanel() {
               >
                 <option value="LOGISTICS_COORDINATOR">Logistics Coordinator</option>
                 <option value="MOVEMENT_CENTER">Movement Center</option>
-                <option value="STAFF">Staff</option>
-                <option value="DRIVER">Driver</option>
               </select>
             </label>
             <input
@@ -417,8 +414,6 @@ export default function MasterWorkersPanel() {
               >
                 <option value="LOGISTICS_COORDINATOR">Logistics Coordinator</option>
                 <option value="MOVEMENT_CENTER">Movement Center</option>
-                <option value="STAFF">Staff</option>
-                <option value="DRIVER">Driver</option>
               </select>
             </label>
             <input
