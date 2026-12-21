@@ -469,7 +469,7 @@ export async function updateUser(req, res, next) {
         }
       }
       if (
-        ['LOGISTICS_COORDINATOR', 'MOVEMENT_OFFICER'].includes(req.user.role) &&
+        ['LOGISTICS_COORDINATOR', MOVEMENT_CENTER, MOVEMENT_OFFICER_LEGACY].includes(req.user.role) &&
         user.project_id !== req.user.projectId
       ) {
         return res.status(403).json({ success: false, error: 'Cannot assign site for workers outside your project' });

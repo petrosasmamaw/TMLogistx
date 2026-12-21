@@ -39,3 +39,18 @@ export const FLEET_VIEW_ROLES = [
   'MASTER_PERSON',
   'SYSTEM_ADMIN'
 ];
+
+/** Create/update staff & driver mobile logins */
+export const WORKER_USER_ROLES = [
+  MOVEMENT_CENTER,
+  MOVEMENT_OFFICER_LEGACY,
+  'MASTER_PERSON',
+  'SYSTEM_ADMIN'
+];
+
+/** Driver roster edits (shift, license, vehicle link) */
+export const DRIVER_WRITE_ROLES = [
+  ...FLEET_MANAGEMENT_ROLES,
+  MOVEMENT_CENTER,
+  MOVEMENT_OFFICER_LEGACY
+];

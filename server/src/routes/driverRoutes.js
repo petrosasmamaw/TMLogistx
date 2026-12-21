@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { getDrivers, getDriverById, updateDriver, assignVehicleToDriver } from '../controllers/driverController.js';
 import { authenticateJWT, requireRoles } from '../middleware/auth.js';
-import { FLEET_MANAGEMENT_ROLES } from '../constants/roles.js';
+import { DRIVER_WRITE_ROLES } from '../constants/roles.js';
 
 const router = Router();
 
@@ -12,15 +12,7 @@ router.get('/', getDrivers);
 router.get('/:id', getDriverById);
 
 // Driver management mutations
-router.patch(
-  '/:id',
-  requireRoles(...FLEET_MANAGEMENT_ROLES),
-  updateDriver
-);
-router.post(
-  '/:id/assign-vehicle',
-  requireRoles(...FLEET_MANAGEMENT_ROLES),
-  assignVehicleToDriver
-);
+router.patch('/:id', requireRoles(...DRIVER_WRITE_ROLES), updateDriver);
+router.post('/:id/assign-vehicle', requireRoles(...DRIVER_WRITE_ROLES), assignVehicleToDriver);
 
 export default router;

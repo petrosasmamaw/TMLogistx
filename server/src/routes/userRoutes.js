@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { getUsers, createUser, updateUser, deleteUser } from '../controllers/userController.js';
 import { authenticateJWT, requireRoles } from '../middleware/auth.js';
-import { LOGISTICS_COORDINATOR } from '../constants/roles.js';
+import { WORKER_USER_ROLES } from '../constants/roles.js';
 
 const router = Router();
 
@@ -12,17 +12,9 @@ router.use(authenticateJWT);
 router.get('/', getUsers);
 
 // Create users (SYSTEM_ADMIN or MASTER_PERSON for authorized projects)
-router.post(
-  '/',
-  requireRoles('SYSTEM_ADMIN', 'MASTER_PERSON', LOGISTICS_COORDINATOR),
-  createUser
-);
+router.post('/', requireRoles(...WORKER_USER_ROLES), createUser);
 
-router.patch(
-  '/:id',
-  requireRoles('SYSTEM_ADMIN', 'MASTER_PERSON', LOGISTICS_COORDINATOR),
-  updateUser
-);
+router.patch('/:id', requireRoles(...WORKER_USER_ROLES), updateUser);
 
 // Deactivate user
 router.delete('/:id', requireRoles('SYSTEM_ADMIN', 'MASTER_PERSON'), deleteUser);
