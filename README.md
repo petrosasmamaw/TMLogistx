@@ -82,20 +82,6 @@ Every variable is listed in the `.env.example` file of each part.
 | Finance and reporting | `expenses`, `reports` |
 | Master data | `projects`, `sites`, `countries`, `policies` |
 
-## Android Release
-
-| File | Version | Android `versionCode` |
-|---|---|---|
-| `TMLogistx-1.0.5-v6.apk` | 1.0.5 | 6 |
-
-Build and refresh the preview APK (EAS preview profile, production API on Render):
-
-```bash
-cd mobile-app && npm run build:android:root
-```
-
-Or bump `version` and `android.versionCode` in `mobile-app/app.json`, then run `npm run prebuild:android:preview`.
-
 ## User Guide
 
 `TMLogistx-User-Guide-All-Roles.docx` in the repository root is a plain-language guide for every role. Edit its text in `scripts/user-guide-content.js`, then rebuild:
